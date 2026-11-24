@@ -63,3 +63,14 @@ test('instructions string still names the discovery surface', () => {
     'instructions should name gk_reload_abilities for refreshing the catalog'
   );
 });
+
+test('instructions string points at Live Filters and the one-call View build', () => {
+  // Agents put choice fields in search bar dropdowns until a tool response named
+  // Live Filters, and built Views over 10+ calls before gv_view_create took
+  // `search` and `facets` (GVIEW-907). Older GravityView versions lack both, so
+  // the text tells the agent to check the inputSchema rather than assume them.
+  assert.match(instructions, /Live Filters/, 'instructions must mention Live Filters');
+  assert.match(instructions, /gv_view_facet_add/, 'instructions must name the Live Filters tool for older sites');
+  assert.match(instructions, /`facets`/, 'instructions must name gv_view_create facets');
+  assert.match(instructions, /inputSchema/, 'instructions must say to check the inputSchema for support');
+});
