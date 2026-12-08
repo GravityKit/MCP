@@ -42,6 +42,7 @@
  */
 
 import logger from '../utils/logger.js';
+import { upgradeExclusiveBounds, prepareForOutputSchema } from './schema-shape.js';
 
 /** Foundation's GravityKit-only catalog route (Foundation >= 1.21). */
 export const FOUNDATION_CATALOG_ROUTE = '/wp-json/gravitykit/v1/abilities';
@@ -204,7 +205,8 @@ export function normalizeInputSchema(raw) {
     out.properties = {};
   }
 
-  return dropServerOwnedParams(out);
+  // WordPress schemas are draft-04; MCP clients reject a boolean exclusiveMinimum.
+  return upgradeExclusiveBounds(dropServerOwnedParams(out));
 }
 
 /**
@@ -526,7 +528,7 @@ export function normalizeOutputSchema(raw) {
   const isMap = raw.properties && typeof raw.properties === 'object' && !Array.isArray(raw.properties);
   const properties = isMap ? raw.properties : {};
 
-  return { ...raw, properties };
+  return upgradeExclusiveBounds({ ...raw, properties });
 }
 
 /**
@@ -669,7 +671,9 @@ function buildTools(wpClient, entries, source, { reservedNames, allowDelete = fa
         throw new Error(`${entry.toolName} is a destructive operation and is disabled on this server. Add "${entry.toolName}" (or its product prefix, or "all") to GRAVITYKIT_MCP_ALLOW_DESTRUCTIVE to enable it.`);
       }
       try {
-        return await executeAbility(wpClient, abilityName, method, params || {});
+        // Sites before WordPress 7.2 send [] for an empty object; structuredContent must match outputSchema.
+        const result = await executeAbility(wpClient, abilityName, method, params || {});
+        return prepareForOutputSchema(result, outputSchema);
       } catch (error) {
         // A product upgraded mid-session leaves the agent holding a tool the site
         // no longer has. Refetch for the next call and say so, rather than
