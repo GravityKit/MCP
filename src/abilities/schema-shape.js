@@ -3,8 +3,9 @@
  *
  * 1. Schema dialect. WordPress validates ability schemas as JSON Schema draft-04,
  *    where `exclusiveMinimum` / `exclusiveMaximum` are booleans that modify
- *    `minimum` / `maximum`. MCP clients validate tool schemas as draft 2020-12,
- *    where both are numbers. Anthropic's API rejects the whole tool over one
+ *    `minimum` / `maximum`, and marks required properties with `required: true`.
+ *    MCP clients validate tool schemas as draft 2020-12, where both bounds are
+ *    numbers and `required` is a list on the parent. Anthropic's API rejects the whole tool over one
  *    boolean ("exclusiveMinimum must be number"), so GravityCharts' chart tools
  *    vanished from clients.
  *
@@ -17,7 +18,7 @@
 
 // Keywords whose value is a map of name to subschema.
 const SCHEMA_MAP_KEYWORDS = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies'];
-// Keywords whose value is one subschema (or, for `items`, a tuple list of them).
+// Keywords whose value is one subschema.
 const SCHEMA_KEYWORDS = ['items', 'additionalItems', 'additionalProperties', 'not', 'if', 'then', 'else', 'contains', 'propertyNames', 'unevaluatedItems', 'unevaluatedProperties'];
 // Keywords whose value is a list of subschemas.
 const SCHEMA_LIST_KEYWORDS = ['allOf', 'anyOf', 'oneOf', 'prefixItems'];
@@ -33,13 +34,16 @@ function isPlainObject(value) {
 }
 
 /**
- * Rewrite draft-04 boolean `exclusiveMinimum` / `exclusiveMaximum` to the
- * numeric form, in the schema and every subschema. Returns a fresh schema;
- * never mutates the input.
+ * Rewrite the draft-04 keywords WordPress uses into their draft 2020-12 form,
+ * in the schema and every subschema. Returns a fresh schema; never mutates
+ * the input.
  *
- * - `{ minimum: 0, exclusiveMinimum: true }` becomes `{ exclusiveMinimum: 0 }`.
- * - `{ minimum: 0, exclusiveMinimum: false }` becomes `{ minimum: 0 }`.
- * - A boolean with no bound beside it means nothing, so it is dropped.
+ * - `{ minimum: 0, exclusiveMinimum: true }` becomes `{ exclusiveMinimum: 0 }`;
+ *   `false`, or a boolean with no bound beside it, is dropped. Same for maximum.
+ * - `required: true` on a property (WordPress's style) moves into the parent's
+ *   `required` list; `required: false` is dropped.
+ * - A tuple `items: [...]` becomes `prefixItems`, and `additionalItems`
+ *   becomes `items`.
  *
  * Only subschemas are visited: values under `enum`, `const`, `default` and
  * `examples` are data and stay as they are, and a boolean subschema in a
@@ -48,21 +52,35 @@ function isPlainObject(value) {
  * @param {unknown} schema
  * @returns {unknown}
  */
-export function upgradeExclusiveBounds(schema) {
+export function toDraft2020Schema(schema) {
   if (!isPlainObject(schema)) return schema;
 
   const out = { ...schema };
 
+  if (isPlainObject(out.properties)) {
+    const flagged = Object.entries(out.properties)
+      .filter(([, sub]) => isPlainObject(sub) && sub.required === true)
+      .map(([name]) => name);
+    if (flagged.length) out.required = [...new Set([...(Array.isArray(out.required) ? out.required : []), ...flagged])];
+  }
+  if (typeof out.required === 'boolean') delete out.required;
+
+  if (Array.isArray(out.items)) {
+    out.prefixItems = out.items;
+    if ('additionalItems' in out) out.items = out.additionalItems;
+    else delete out.items;
+    delete out.additionalItems;
+  }
+
   for (const keyword of SCHEMA_MAP_KEYWORDS) {
     if (!isPlainObject(out[keyword])) continue;
-    out[keyword] = Object.fromEntries(Object.entries(out[keyword]).map(([name, sub]) => [name, upgradeExclusiveBounds(sub)]));
+    out[keyword] = Object.fromEntries(Object.entries(out[keyword]).map(([name, sub]) => [name, toDraft2020Schema(sub)]));
   }
   for (const keyword of SCHEMA_KEYWORDS) {
-    if (Array.isArray(out[keyword])) out[keyword] = out[keyword].map(upgradeExclusiveBounds);
-    else if (isPlainObject(out[keyword])) out[keyword] = upgradeExclusiveBounds(out[keyword]);
+    if (isPlainObject(out[keyword])) out[keyword] = toDraft2020Schema(out[keyword]);
   }
   for (const keyword of SCHEMA_LIST_KEYWORDS) {
-    if (Array.isArray(out[keyword])) out[keyword] = out[keyword].map(upgradeExclusiveBounds);
+    if (Array.isArray(out[keyword])) out[keyword] = out[keyword].map(toDraft2020Schema);
   }
 
   for (const [exclusiveKey, boundKey] of [['exclusiveMinimum', 'minimum'], ['exclusiveMaximum', 'maximum']]) {
@@ -154,8 +172,29 @@ function couldMatch(value, branch) {
 }
 
 /**
+ * The `patternProperties` of a schema as [RegExp, subschema] pairs, in order.
+ * A pattern JavaScript cannot compile is skipped.
+ *
+ * @param {unknown} map
+ * @returns {Array<[RegExp, object]>}
+ */
+function patternSchemas(map) {
+  if (!isPlainObject(map)) return [];
+
+  return Object.entries(map).flatMap(([pattern, sub]) => {
+    if (!isPlainObject(sub)) return [];
+    try {
+      return [[new RegExp(pattern, 'u'), sub]];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/**
  * Turn `[]` into `{}` wherever the schema says "object" and not "array", at
- * every depth, the way WordPress 7.2's wp_prepare_json_value_for_client() does.
+ * every depth (properties, `patternProperties`, `additionalProperties`, list
+ * items), the way WordPress 7.2's wp_prepare_json_value_for_client() does.
  * Filled values, scalars, and anything the schema does not describe come back
  * unchanged. Nothing is validated or filled in. Never mutates the input, and
  * returns the same object or list when nothing inside it changed, so a result
@@ -211,11 +250,14 @@ export function prepareForOutputSchema(value, schema) {
   if (!allowsObject) return value;
 
   const properties = isPlainObject(schema.properties) ? schema.properties : {};
+  const patterns = patternSchemas(schema.patternProperties);
   const additional = isPlainObject(schema.additionalProperties) ? schema.additionalProperties : null;
   let out = value;
 
   for (const [key, child] of Object.entries(value)) {
-    const childSchema = Object.hasOwn(properties, key) ? properties[key] : additional;
+    const childSchema = Object.hasOwn(properties, key)
+      ? properties[key]
+      : patterns.find(([pattern]) => pattern.test(key))?.[1] ?? additional;
     const prepared = childSchema ? prepareForOutputSchema(child, childSchema) : child;
     if (prepared === child) continue;
     if (out === value) out = { ...value };

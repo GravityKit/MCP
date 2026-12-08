@@ -42,7 +42,7 @@
  */
 
 import logger from '../utils/logger.js';
-import { upgradeExclusiveBounds, prepareForOutputSchema } from './schema-shape.js';
+import { toDraft2020Schema, prepareForOutputSchema } from './schema-shape.js';
 
 /** Foundation's GravityKit-only catalog route (Foundation >= 1.21). */
 export const FOUNDATION_CATALOG_ROUTE = '/wp-json/gravitykit/v1/abilities';
@@ -177,7 +177,7 @@ export function normalizeInputSchema(raw) {
     const { properties, required } = arrayToProperties(raw);
     const out = { type: 'object', properties };
     if (required.length) out.required = required;
-    return upgradeExclusiveBounds(dropServerOwnedParams(out));
+    return toDraft2020Schema(dropServerOwnedParams(out));
   }
 
   // Anything that isn't an object at this point is unusable — fall back
@@ -205,8 +205,8 @@ export function normalizeInputSchema(raw) {
     out.properties = {};
   }
 
-  // WordPress schemas are draft-04; MCP clients reject a boolean exclusiveMinimum.
-  return upgradeExclusiveBounds(dropServerOwnedParams(out));
+  // WordPress schemas are draft-04; MCP clients reject a boolean exclusiveMinimum or `required: true`.
+  return toDraft2020Schema(dropServerOwnedParams(out));
 }
 
 /**
@@ -528,7 +528,7 @@ export function normalizeOutputSchema(raw) {
   const isMap = raw.properties && typeof raw.properties === 'object' && !Array.isArray(raw.properties);
   const properties = isMap ? raw.properties : {};
 
-  return upgradeExclusiveBounds({ ...raw, properties });
+  return toDraft2020Schema({ ...raw, properties });
 }
 
 /**

@@ -41,7 +41,7 @@ MCP/
 │   ├── server-runtime.js     # Pure helpers: runPlaneInit, buildToolList, classifyAbilityCall
 │   ├── abilities/
 │   │   ├── loader.js         # loadAbilitiesAsTools() — turns the live Abilities catalog into product tools (GravityView → gv_*)
-│   │   └── schema-shape.js   # Draft-04 exclusive bounds to numbers; [] to {} where the output schema says object
+│   │   └── schema-shape.js   # WordPress draft-04 schemas to 2020-12 (bounds, required, tuples); [] to {} where the output schema says object
 │   ├── gravityview/          # GravityView test/demo harness (NOT runtime — gv_* come from abilities/)
 │   │   ├── inspector-client.js  # Client for /wp-json/gravityview/v1 (only when DOING_GRAVITYVIEW_TESTS)
 │   │   └── view-validator.js    # Client-side structural + schema-aware validation for the inspector

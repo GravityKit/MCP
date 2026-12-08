@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { upgradeExclusiveBounds, prepareForOutputSchema } from '../src/abilities/schema-shape.js';
+import { toDraft2020Schema, prepareForOutputSchema } from '../src/abilities/schema-shape.js';
 import { normalizeInputSchema, normalizeOutputSchema, loadAbilitiesAsTools, FOUNDATION_CATALOG_ROUTE } from '../src/abilities/loader.js';
 import { abilityToolResult } from '../src/utils/compact.js';
 
@@ -33,7 +33,7 @@ const chartInputSchema = {
 };
 
 test('a boolean exclusiveMinimum becomes the numeric bound, at any depth', () => {
-  const out = upgradeExclusiveBounds(chartInputSchema);
+  const out = toDraft2020Schema(chartInputSchema);
   const goal = out.properties.datasets.items.properties.goal.oneOf[1];
 
   assert.deepEqual(goal, { type: 'number', exclusiveMinimum: 0 });
@@ -42,13 +42,13 @@ test('a boolean exclusiveMinimum becomes the numeric bound, at any depth', () =>
 
 test('the input schema is left unchanged', () => {
   const before = JSON.stringify(chartInputSchema);
-  upgradeExclusiveBounds(chartInputSchema);
+  toDraft2020Schema(chartInputSchema);
   assert.equal(JSON.stringify(chartInputSchema), before);
 });
 
 test('a numeric exclusiveMinimum, and a boolean with no bound, are handled', () => {
-  assert.deepEqual(upgradeExclusiveBounds({ type: 'number', exclusiveMinimum: 3 }), { type: 'number', exclusiveMinimum: 3 });
-  assert.deepEqual(upgradeExclusiveBounds({ type: 'number', exclusiveMinimum: true }), { type: 'number' });
+  assert.deepEqual(toDraft2020Schema({ type: 'number', exclusiveMinimum: 3 }), { type: 'number', exclusiveMinimum: 3 });
+  assert.deepEqual(toDraft2020Schema({ type: 'number', exclusiveMinimum: true }), { type: 'number' });
 });
 
 test('published input and output schemas have no boolean exclusive bound', () => {
@@ -132,7 +132,7 @@ test('an ability tool returns {} for an empty object result, as WordPress 7.2 se
 });
 
 test('bounds inside if/then/else and $defs are rewritten too, and a property named exclusiveMinimum keeps its schema', () => {
-  const out = upgradeExclusiveBounds({
+  const out = toDraft2020Schema({
     type: 'object',
     properties: { exclusiveMinimum: { type: 'boolean' } },
     if: { properties: { mode: { const: 'goal' } } },
@@ -213,7 +213,7 @@ test('a key named like an Object.prototype member still gets additionalPropertie
 
 test('values inside enum, const, default and examples are data, not schemas, and are never rewritten', () => {
   const literal = { minimum: 0, exclusiveMinimum: true };
-  const out = upgradeExclusiveBounds({
+  const out = toDraft2020Schema({
     type: 'object',
     default: literal,
     const: literal,
@@ -228,14 +228,14 @@ test('values inside enum, const, default and examples are data, not schemas, and
 });
 
 test('a boolean subschema in a properties map is kept, even when the property is named exclusiveMinimum', () => {
-  const out = upgradeExclusiveBounds({ type: 'object', properties: { exclusiveMinimum: false, exclusiveMaximum: true } });
+  const out = toDraft2020Schema({ type: 'object', properties: { exclusiveMinimum: false, exclusiveMaximum: true } });
 
   assert.deepEqual(out.properties, { exclusiveMinimum: false, exclusiveMaximum: true });
 });
 
 test('bounds are rewritten in tuple items, patternProperties, not and allOf', () => {
   const bound = { type: 'number', minimum: 1, exclusiveMinimum: true };
-  const out = upgradeExclusiveBounds({
+  const out = toDraft2020Schema({
     type: 'object',
     items: [bound],
     patternProperties: { '^n_': bound },
@@ -244,7 +244,7 @@ test('bounds are rewritten in tuple items, patternProperties, not and allOf', ()
   });
   const upgraded = { type: 'number', exclusiveMinimum: 1 };
 
-  assert.deepEqual(out.items, [upgraded]);
+  assert.deepEqual(out.prefixItems, [upgraded]);
   assert.deepEqual(out.patternProperties['^n_'], upgraded);
   assert.deepEqual(out.not, upgraded);
   assert.deepEqual(out.allOf, [upgraded]);
@@ -306,4 +306,112 @@ test('the converted result reaches the client as structuredContent {settings: {}
 
   assert.equal(JSON.stringify(envelope.structuredContent), '{"settings":{}}');
   assert.equal(envelope.content[0].text, '{"settings":{}}');
+});
+
+// Fable review, 2026-12-08.
+
+test('patternProperties applies to the keys it matches, before additionalProperties', () => {
+  const schema = {
+    type: 'object',
+    patternProperties: { '^f_': { type: 'object' } },
+    additionalProperties: { type: 'array' },
+  };
+
+  assert.equal(JSON.stringify(prepareForOutputSchema({ f_1: [], other: [] }, schema)), '{"f_1":{},"other":[]}');
+});
+
+test('an enum alone can pick the branch', () => {
+  const schema = {
+    type: 'object',
+    oneOf: [
+      { properties: { mode: { enum: ['grid'] }, settings: { type: 'object' } } },
+      { properties: { mode: { enum: ['list'] }, settings: { type: 'array' } } },
+    ],
+  };
+
+  assert.equal(JSON.stringify(prepareForOutputSchema({ mode: 'grid', settings: [] }, schema)), '{"mode":"grid","settings":{}}');
+  assert.deepEqual(prepareForOutputSchema({ mode: 'list', settings: [] }, schema), { mode: 'list', settings: [] });
+});
+
+test('a property type alone can pick the branch', () => {
+  const schema = {
+    oneOf: [
+      { type: 'object', properties: { meta: { type: 'string' }, settings: { type: 'object' } } },
+      { type: 'object', properties: { meta: { type: 'integer' }, settings: { type: 'array' } } },
+    ],
+  };
+
+  assert.equal(JSON.stringify(prepareForOutputSchema({ meta: 'x', settings: [] }, schema)), '{"meta":"x","settings":{}}');
+});
+
+test('a branch-level const or enum rules a branch out', () => {
+  assert.equal(JSON.stringify(prepareForOutputSchema([], { oneOf: [{ type: 'array', const: ['x'] }, { type: 'object' }] })), '{}');
+  assert.equal(JSON.stringify(prepareForOutputSchema([], { oneOf: [{ type: 'array', enum: [['x']] }, { type: 'object' }] })), '{}');
+});
+
+test('a value that matches no branch comes back unchanged', () => {
+  const value = { a: [] };
+
+  assert.equal(prepareForOutputSchema(value, { anyOf: [{ type: 'string' }, { type: 'integer' }] }), value);
+});
+
+test('bounds inside additionalProperties are rewritten', () => {
+  const out = toDraft2020Schema({ type: 'object', additionalProperties: { type: 'number', minimum: 0, exclusiveMinimum: true } });
+
+  assert.deepEqual(out.additionalProperties, { type: 'number', exclusiveMinimum: 0 });
+});
+
+test('a list-shaped input schema drops server-owned params', () => {
+  const out = normalizeInputSchema([{ name: 'compact', type: 'boolean' }, { name: 'id', type: 'integer', required: true }]);
+
+  assert.deepEqual(Object.keys(out.properties), ['id']);
+  assert.deepEqual(out.required, ['id']);
+});
+
+test('WordPress-style required: true on a property moves into the parent required list', () => {
+  const out = toDraft2020Schema({
+    type: 'object',
+    required: ['a'],
+    properties: {
+      a: { type: 'string' },
+      b: { type: 'integer', required: true },
+      c: { type: 'string', required: false },
+      nested: { type: 'object', properties: { d: { type: 'string', required: true } } },
+    },
+  });
+
+  assert.deepEqual(out.required, ['a', 'b']);
+  assert.deepEqual(out.properties.b, { type: 'integer' });
+  assert.deepEqual(out.properties.c, { type: 'string' });
+  assert.deepEqual(out.properties.nested.required, ['d']);
+  assert.deepEqual(out.properties.nested.properties.d, { type: 'string' });
+});
+
+test('a tuple items list becomes prefixItems, and additionalItems becomes items', () => {
+  const out = toDraft2020Schema({
+    type: 'array',
+    items: [{ type: 'string' }, { type: 'number', minimum: 0, exclusiveMinimum: true }],
+    additionalItems: { type: 'boolean' },
+  });
+
+  assert.deepEqual(out, {
+    type: 'array',
+    prefixItems: [{ type: 'string' }, { type: 'number', exclusiveMinimum: 0 }],
+    items: { type: 'boolean' },
+  });
+});
+
+test('every published schema passes the 2020-12 metaschema', async () => {
+  const { default: Ajv2020 } = await import('ajv/dist/2020.js');
+  const ajv = new Ajv2020({ strict: false });
+  const wordpressStyle = {
+    type: 'object',
+    properties: {
+      goal: { type: 'number', minimum: 0, exclusiveMinimum: true, required: true },
+      pair: { type: 'array', items: [{ type: 'string' }, { type: 'integer' }] },
+    },
+  };
+
+  assert.equal(ajv.validateSchema(normalizeInputSchema(wordpressStyle)), true, JSON.stringify(ajv.errors));
+  assert.equal(ajv.validateSchema(normalizeOutputSchema(wordpressStyle)), true, JSON.stringify(ajv.errors));
 });
