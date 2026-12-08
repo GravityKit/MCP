@@ -15,27 +15,55 @@
  *    structuredContent, so an `[]` result for an object schema breaks the call.
  */
 
+// Keywords whose value is a map of name to subschema.
+const SCHEMA_MAP_KEYWORDS = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies'];
+// Keywords whose value is one subschema (or, for `items`, a tuple list of them).
+const SCHEMA_KEYWORDS = ['items', 'additionalItems', 'additionalProperties', 'not', 'if', 'then', 'else', 'contains', 'propertyNames', 'unevaluatedItems', 'unevaluatedProperties'];
+// Keywords whose value is a list of subschemas.
+const SCHEMA_LIST_KEYWORDS = ['allOf', 'anyOf', 'oneOf', 'prefixItems'];
+
+/**
+ * Whether a value is a plain object (not a list, not null).
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 /**
  * Rewrite draft-04 boolean `exclusiveMinimum` / `exclusiveMaximum` to the
- * numeric form, at every depth. Returns a fresh schema; never mutates the input.
+ * numeric form, in the schema and every subschema. Returns a fresh schema;
+ * never mutates the input.
  *
  * - `{ minimum: 0, exclusiveMinimum: true }` becomes `{ exclusiveMinimum: 0 }`.
  * - `{ minimum: 0, exclusiveMinimum: false }` becomes `{ minimum: 0 }`.
  * - A boolean with no bound beside it means nothing, so it is dropped.
  *
- * Walks every nested object and list, so any keyword holding a subschema
- * (properties, items, anyOf, if/then/else, $defs, ...) is covered. Only a
- * boolean exclusive bound is rewritten, so a property that happens to be
- * named `exclusiveMinimum` keeps its schema.
+ * Only subschemas are visited: values under `enum`, `const`, `default` and
+ * `examples` are data and stay as they are, and a boolean subschema in a
+ * `properties` map (even one named `exclusiveMinimum`) is kept.
  *
  * @param {unknown} schema
  * @returns {unknown}
  */
 export function upgradeExclusiveBounds(schema) {
-  if (Array.isArray(schema)) return schema.map(upgradeExclusiveBounds);
-  if (!schema || typeof schema !== 'object') return schema;
+  if (!isPlainObject(schema)) return schema;
 
-  const out = Object.fromEntries(Object.entries(schema).map(([key, value]) => [key, upgradeExclusiveBounds(value)]));
+  const out = { ...schema };
+
+  for (const keyword of SCHEMA_MAP_KEYWORDS) {
+    if (!isPlainObject(out[keyword])) continue;
+    out[keyword] = Object.fromEntries(Object.entries(out[keyword]).map(([name, sub]) => [name, upgradeExclusiveBounds(sub)]));
+  }
+  for (const keyword of SCHEMA_KEYWORDS) {
+    if (Array.isArray(out[keyword])) out[keyword] = out[keyword].map(upgradeExclusiveBounds);
+    else if (isPlainObject(out[keyword])) out[keyword] = upgradeExclusiveBounds(out[keyword]);
+  }
+  for (const keyword of SCHEMA_LIST_KEYWORDS) {
+    if (Array.isArray(out[keyword])) out[keyword] = out[keyword].map(upgradeExclusiveBounds);
+  }
 
   for (const [exclusiveKey, boundKey] of [['exclusiveMinimum', 'minimum'], ['exclusiveMaximum', 'maximum']]) {
     if (typeof out[exclusiveKey] !== 'boolean') continue;
@@ -64,6 +92,68 @@ function typesOf(schema) {
 }
 
 /**
+ * Whether a value fits a JSON type name. An empty list fits "object" too,
+ * because PHP sends an empty object as `[]`.
+ *
+ * @param {unknown} value
+ * @param {string}  type
+ * @returns {boolean}
+ */
+function fitsType(value, type) {
+  switch (type) {
+    case 'object': return isPlainObject(value) || (Array.isArray(value) && value.length === 0);
+    case 'array': return Array.isArray(value);
+    case 'null': return value === null;
+    case 'integer': return Number.isInteger(value);
+    case 'number': return typeof value === 'number';
+    case 'string': return typeof value === 'string';
+    case 'boolean': return typeof value === 'boolean';
+    default: return true;
+  }
+}
+
+/**
+ * Whether two JSON values are equal.
+ *
+ * @param {unknown} a
+ * @param {unknown} b
+ * @returns {boolean}
+ */
+function sameJson(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * Whether a value could match a `anyOf` / `oneOf` branch, by the checks that
+ * tell branches apart: the type, `required` keys, and each named property's
+ * type, `const` and `enum`. Not a full validator; it only has to rule a
+ * branch out.
+ *
+ * @param {unknown} value
+ * @param {object}  branch The branch, with the parent's keywords merged in.
+ * @returns {boolean}
+ */
+function couldMatch(value, branch) {
+  const types = typesOf(branch);
+  if (types.length && !types.some((type) => fitsType(value, type))) return false;
+  if ('const' in branch && !sameJson(branch.const, value)) return false;
+  if (Array.isArray(branch.enum) && !branch.enum.some((option) => sameJson(option, value))) return false;
+  if (!isPlainObject(value)) return true;
+
+  if (Array.isArray(branch.required) && branch.required.some((key) => !Object.hasOwn(value, key))) return false;
+
+  const properties = isPlainObject(branch.properties) ? branch.properties : {};
+  return Object.entries(properties).every(([key, sub]) => {
+    if (!Object.hasOwn(value, key) || !isPlainObject(sub)) return true;
+    const child = value[key];
+    const childTypes = typesOf(sub);
+    if (childTypes.length && !childTypes.some((type) => fitsType(child, type))) return false;
+    if ('const' in sub && !sameJson(sub.const, child)) return false;
+    return !Array.isArray(sub.enum) || sub.enum.some((option) => sameJson(option, child));
+  });
+}
+
+/**
  * Turn `[]` into `{}` wherever the schema says "object" and not "array", at
  * every depth, the way WordPress 7.2's wp_prepare_json_value_for_client() does.
  * Filled values, scalars, and anything the schema does not describe come back
@@ -72,28 +162,36 @@ function typesOf(schema) {
  * with no empty object (every result from a WordPress 7.2 site) costs one walk
  * and no copies.
  *
- * For `anyOf` / `oneOf`, an empty or list value takes an array branch when one
- * exists (it stays `[]`); otherwise the first branch whose type fits.
+ * For `anyOf` / `oneOf`, each branch is merged with the parent schema, and the
+ * branches the value could match are tried. When they all give the same
+ * result, that result is used; when they disagree (an empty `[]` that fits both
+ * an object and an array branch, or two object branches with different
+ * shapes), the value is left as it is, which is what the site sent.
  *
  * @param {unknown} value  The ability's result.
  * @param {unknown} schema The ability's output schema.
  * @returns {unknown}
  */
 export function prepareForOutputSchema(value, schema) {
-  if (!schema || typeof schema !== 'object' || value === null || typeof value !== 'object') return value;
+  if (!isPlainObject(schema) || value === null || typeof value !== 'object') return value;
 
   for (const keyword of ['anyOf', 'oneOf']) {
     if (!Array.isArray(schema[keyword])) continue;
 
     const { [keyword]: list, ...rest } = schema;
-    const branches = list
-      .filter((branch) => branch && typeof branch === 'object')
-      .map((branch) => (branch.type === undefined && rest.type !== undefined ? { ...branch, type: rest.type } : branch));
-    const wantsArray = Array.isArray(value);
-    const branch = branches.find((b) => typesOf(b).includes(wantsArray ? 'array' : 'object'))
-      ?? (wantsArray && value.length === 0 ? branches.find((b) => typesOf(b).includes('object')) : undefined);
+    const candidates = list
+      .filter(isPlainObject)
+      .map((branch) => {
+        const merged = { ...rest, ...branch };
+        if (isPlainObject(rest.properties) && isPlainObject(branch.properties)) merged.properties = { ...rest.properties, ...branch.properties };
+        return merged;
+      })
+      .filter((branch) => couldMatch(value, branch));
 
-    if (branch) return prepareForOutputSchema(value, { ...rest, ...branch });
+    if (!candidates.length) return value;
+
+    const results = candidates.map((branch) => prepareForOutputSchema(value, branch));
+    return results.every((result) => sameJson(result, results[0])) ? results[0] : value;
   }
 
   const types = typesOf(schema);
@@ -102,7 +200,7 @@ export function prepareForOutputSchema(value, schema) {
 
   if (Array.isArray(value)) {
     if (value.length === 0 && allowsObject && !allowsArray) return {};
-    const itemSchema = allowsArray && schema.items && typeof schema.items === 'object' && !Array.isArray(schema.items) ? schema.items : null;
+    const itemSchema = allowsArray && isPlainObject(schema.items) ? schema.items : null;
     if (!itemSchema) return value;
 
     const items = value.map((item) => prepareForOutputSchema(item, itemSchema));
@@ -112,12 +210,12 @@ export function prepareForOutputSchema(value, schema) {
 
   if (!allowsObject) return value;
 
-  const properties = schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties) ? schema.properties : {};
-  const additional = schema.additionalProperties && typeof schema.additionalProperties === 'object' ? schema.additionalProperties : null;
+  const properties = isPlainObject(schema.properties) ? schema.properties : {};
+  const additional = isPlainObject(schema.additionalProperties) ? schema.additionalProperties : null;
   let out = value;
 
   for (const [key, child] of Object.entries(value)) {
-    const childSchema = properties[key] ?? additional;
+    const childSchema = Object.hasOwn(properties, key) ? properties[key] : additional;
     const prepared = childSchema ? prepareForOutputSchema(child, childSchema) : child;
     if (prepared === child) continue;
     if (out === value) out = { ...value };

@@ -177,7 +177,7 @@ export function normalizeInputSchema(raw) {
     const { properties, required } = arrayToProperties(raw);
     const out = { type: 'object', properties };
     if (required.length) out.required = required;
-    return out;
+    return upgradeExclusiveBounds(dropServerOwnedParams(out));
   }
 
   // Anything that isn't an object at this point is unusable — fall back

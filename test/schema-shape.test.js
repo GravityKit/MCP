@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 
 import { upgradeExclusiveBounds, prepareForOutputSchema } from '../src/abilities/schema-shape.js';
 import { normalizeInputSchema, normalizeOutputSchema, loadAbilitiesAsTools, FOUNDATION_CATALOG_ROUTE } from '../src/abilities/loader.js';
+import { abilityToolResult } from '../src/utils/compact.js';
 
 // A goal field shaped like GravityCharts' Chart_Spec: `exclusiveMinimum: true` nested in a oneOf.
 const chartInputSchema = {
@@ -154,4 +155,155 @@ test('a result with nothing to change comes back as the same object, and a chang
   assert.equal(JSON.stringify(prepared), '{"settings":{},"rows":[{"id":1},{}]}');
   assert.equal(JSON.stringify(original), '{"settings":[],"rows":[{"id":1},[]]}');
   assert.equal(prepared.rows[0], original.rows[0]);
+});
+
+// Adversarial review (R1 + Codex), 2026-12-08.
+
+test('a oneOf with object branches told apart by a const leaves a value that matches its own branch alone', () => {
+  const schema = {
+    type: 'object',
+    oneOf: [
+      { properties: { kind: { const: 'a' }, meta: { type: 'object' } } },
+      { properties: { kind: { const: 'b' }, meta: { type: 'array' } } },
+    ],
+  };
+
+  assert.deepEqual(prepareForOutputSchema({ kind: 'b', meta: [] }, schema), { kind: 'b', meta: [] });
+  assert.equal(JSON.stringify(prepareForOutputSchema({ kind: 'a', meta: [] }, schema)), '{"kind":"a","meta":{}}');
+});
+
+test('an enum or required list picks the branch too', () => {
+  const schema = {
+    type: 'object',
+    anyOf: [
+      { required: ['rows'], properties: { rows: { type: 'array' } } },
+      { properties: { mode: { enum: ['grid'] }, settings: { type: 'object' } } },
+    ],
+  };
+
+  assert.equal(JSON.stringify(prepareForOutputSchema({ mode: 'grid', settings: [] }, schema)), '{"mode":"grid","settings":{}}');
+});
+
+test('branches that match the value and disagree leave it unchanged', () => {
+  const schema = {
+    oneOf: [
+      { type: 'object', properties: { meta: { type: 'object' } } },
+      { type: 'object', properties: { meta: { type: 'array' } } },
+    ],
+  };
+
+  assert.deepEqual(prepareForOutputSchema({ meta: [] }, schema), { meta: [] });
+});
+
+test('a branch adds to the parent properties instead of replacing them', () => {
+  const schema = {
+    type: 'object',
+    properties: { settings: { type: 'object' } },
+    oneOf: [{ properties: { mode: { enum: ['a'] } } }],
+  };
+
+  assert.equal(JSON.stringify(prepareForOutputSchema({ settings: [], mode: 'a' }, schema)), '{"settings":{},"mode":"a"}');
+});
+
+test('a key named like an Object.prototype member still gets additionalProperties', () => {
+  const schema = { type: 'object', additionalProperties: { type: 'object' } };
+
+  assert.equal(JSON.stringify(prepareForOutputSchema({ constructor: [], toString: [] }, schema)), '{"constructor":{},"toString":{}}');
+});
+
+test('values inside enum, const, default and examples are data, not schemas, and are never rewritten', () => {
+  const literal = { minimum: 0, exclusiveMinimum: true };
+  const out = upgradeExclusiveBounds({
+    type: 'object',
+    default: literal,
+    const: literal,
+    enum: [literal],
+    examples: [literal],
+  });
+
+  assert.deepEqual(out.default, literal);
+  assert.deepEqual(out.const, literal);
+  assert.deepEqual(out.enum, [literal]);
+  assert.deepEqual(out.examples, [literal]);
+});
+
+test('a boolean subschema in a properties map is kept, even when the property is named exclusiveMinimum', () => {
+  const out = upgradeExclusiveBounds({ type: 'object', properties: { exclusiveMinimum: false, exclusiveMaximum: true } });
+
+  assert.deepEqual(out.properties, { exclusiveMinimum: false, exclusiveMaximum: true });
+});
+
+test('bounds are rewritten in tuple items, patternProperties, not and allOf', () => {
+  const bound = { type: 'number', minimum: 1, exclusiveMinimum: true };
+  const out = upgradeExclusiveBounds({
+    type: 'object',
+    items: [bound],
+    patternProperties: { '^n_': bound },
+    not: bound,
+    allOf: [bound],
+  });
+  const upgraded = { type: 'number', exclusiveMinimum: 1 };
+
+  assert.deepEqual(out.items, [upgraded]);
+  assert.deepEqual(out.patternProperties['^n_'], upgraded);
+  assert.deepEqual(out.not, upgraded);
+  assert.deepEqual(out.allOf, [upgraded]);
+});
+
+test('an input schema sent as a list of descriptors gets numeric bounds too', () => {
+  const out = normalizeInputSchema([{ name: 'goal', type: 'number', minimum: 0, exclusiveMinimum: true }]);
+
+  assert.equal(out.properties.goal.exclusiveMinimum, 0);
+  assert.equal(out.properties.goal.minimum, undefined);
+});
+
+/**
+ * Load one ability-generated tool whose /run route returns `runResult`.
+ *
+ * @param {unknown} outputSchema The ability's output_schema as the site sends it.
+ * @param {unknown} runResult    What the site's /run route returns.
+ * @returns {Promise<Function>} The tool's handler.
+ */
+async function loadSettingsTool(outputSchema, runResult) {
+  const catalog = [
+    {
+      name: 'gk-gravityview/view-settings-get',
+      label: 'Get View settings',
+      description: 'Settings of one View',
+      input_schema: { type: 'object', properties: { id: { type: 'integer' } } },
+      output_schema: outputSchema,
+      meta: { gk_registered_by: 'gravitykit', mcp_tool_name: 'gv_view_settings_get', annotations: { readonly: true } },
+    },
+  ];
+  const client = {
+    baseUrl: 'https://test.invalid',
+    httpClient: {
+      request: async (config) => {
+        if (config.url === FOUNDATION_CATALOG_ROUTE) {
+          const err = new Error('Request failed with status code 404');
+          err.response = { status: 404 };
+          throw err;
+        }
+        if (typeof config.url === 'string' && config.url.endsWith('/run')) return { data: runResult, headers: {} };
+        return { data: catalog, headers: {} };
+      },
+    },
+  };
+
+  const { handlers } = await loadAbilitiesAsTools(client);
+  return handlers.gv_view_settings_get;
+}
+
+test('a tool with no output schema (WordPress sends []) returns [] unchanged', async () => {
+  const handler = await loadSettingsTool([], []);
+
+  assert.deepEqual(await handler({ id: 1 }), []);
+});
+
+test('the converted result reaches the client as structuredContent {settings: {}}', async () => {
+  const handler = await loadSettingsTool({ type: 'object', properties: { settings: { type: 'object' } } }, { settings: [] });
+  const envelope = abilityToolResult(await handler({ id: 1 }), {});
+
+  assert.equal(JSON.stringify(envelope.structuredContent), '{"settings":{}}');
+  assert.equal(envelope.content[0].text, '{"settings":{}}');
 });
