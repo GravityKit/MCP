@@ -129,3 +129,29 @@ test('an ability tool returns {} for an empty object result, as WordPress 7.2 se
 
   assert.equal(JSON.stringify(result), '{"settings":{}}');
 });
+
+test('bounds inside if/then/else and $defs are rewritten too, and a property named exclusiveMinimum keeps its schema', () => {
+  const out = upgradeExclusiveBounds({
+    type: 'object',
+    properties: { exclusiveMinimum: { type: 'boolean' } },
+    if: { properties: { mode: { const: 'goal' } } },
+    then: { properties: { goal: { type: 'number', minimum: 0, exclusiveMinimum: true } } },
+    $defs: { ratio: { type: 'number', maximum: 1, exclusiveMaximum: true } },
+  });
+
+  assert.deepEqual(out.properties.exclusiveMinimum, { type: 'boolean' });
+  assert.deepEqual(out.then.properties.goal, { type: 'number', exclusiveMinimum: 0 });
+  assert.deepEqual(out.$defs.ratio, { type: 'number', exclusiveMaximum: 1 });
+});
+
+test('a result with nothing to change comes back as the same object, and a changed one never mutates the original', () => {
+  const schema = { type: 'object', properties: { settings: { type: 'object' }, rows: { type: 'array', items: { type: 'object' } } } };
+  const unchanged = { settings: { a: 1 }, rows: [{ id: 1 }] };
+  assert.equal(prepareForOutputSchema(unchanged, schema), unchanged);
+
+  const original = { settings: [], rows: [{ id: 1 }, []] };
+  const prepared = prepareForOutputSchema(original, schema);
+  assert.equal(JSON.stringify(prepared), '{"settings":{},"rows":[{"id":1},{}]}');
+  assert.equal(JSON.stringify(original), '{"settings":[],"rows":[{"id":1},[]]}');
+  assert.equal(prepared.rows[0], original.rows[0]);
+});

@@ -15,15 +15,6 @@
  *    structuredContent, so an `[]` result for an object schema breaks the call.
  */
 
-/** Keywords whose value is one subschema. */
-const SUBSCHEMA_KEYS = ['items', 'additionalProperties', 'not', 'contains', 'propertyNames', 'additionalItems'];
-
-/** Keywords whose value is a list of subschemas. */
-const SUBSCHEMA_LIST_KEYS = ['anyOf', 'oneOf', 'allOf', 'prefixItems'];
-
-/** Keywords whose value maps a name to a subschema. */
-const SUBSCHEMA_MAP_KEYS = ['properties', 'patternProperties', 'definitions', '$defs', 'dependentSchemas'];
-
 /**
  * Rewrite draft-04 boolean `exclusiveMinimum` / `exclusiveMaximum` to the
  * numeric form, at every depth. Returns a fresh schema; never mutates the input.
@@ -32,6 +23,11 @@ const SUBSCHEMA_MAP_KEYS = ['properties', 'patternProperties', 'definitions', '$
  * - `{ minimum: 0, exclusiveMinimum: false }` becomes `{ minimum: 0 }`.
  * - A boolean with no bound beside it means nothing, so it is dropped.
  *
+ * Walks every nested object and list, so any keyword holding a subschema
+ * (properties, items, anyOf, if/then/else, $defs, ...) is covered. Only a
+ * boolean exclusive bound is rewritten, so a property that happens to be
+ * named `exclusiveMinimum` keeps its schema.
+ *
  * @param {unknown} schema
  * @returns {unknown}
  */
@@ -39,7 +35,7 @@ export function upgradeExclusiveBounds(schema) {
   if (Array.isArray(schema)) return schema.map(upgradeExclusiveBounds);
   if (!schema || typeof schema !== 'object') return schema;
 
-  const out = { ...schema };
+  const out = Object.fromEntries(Object.entries(schema).map(([key, value]) => [key, upgradeExclusiveBounds(value)]));
 
   for (const [exclusiveKey, boundKey] of [['exclusiveMinimum', 'minimum'], ['exclusiveMaximum', 'maximum']]) {
     if (typeof out[exclusiveKey] !== 'boolean') continue;
@@ -50,18 +46,6 @@ export function upgradeExclusiveBounds(schema) {
       delete out[boundKey];
     } else {
       delete out[exclusiveKey];
-    }
-  }
-
-  for (const key of SUBSCHEMA_KEYS) {
-    if (out[key] && typeof out[key] === 'object') out[key] = upgradeExclusiveBounds(out[key]);
-  }
-  for (const key of SUBSCHEMA_LIST_KEYS) {
-    if (Array.isArray(out[key])) out[key] = out[key].map(upgradeExclusiveBounds);
-  }
-  for (const key of SUBSCHEMA_MAP_KEYS) {
-    if (out[key] && typeof out[key] === 'object' && !Array.isArray(out[key])) {
-      out[key] = Object.fromEntries(Object.entries(out[key]).map(([name, sub]) => [name, upgradeExclusiveBounds(sub)]));
     }
   }
 
@@ -83,7 +67,10 @@ function typesOf(schema) {
  * Turn `[]` into `{}` wherever the schema says "object" and not "array", at
  * every depth, the way WordPress 7.2's wp_prepare_json_value_for_client() does.
  * Filled values, scalars, and anything the schema does not describe come back
- * unchanged. Nothing is validated or filled in. Returns fresh containers.
+ * unchanged. Nothing is validated or filled in. Never mutates the input, and
+ * returns the same object or list when nothing inside it changed, so a result
+ * with no empty object (every result from a WordPress 7.2 site) costs one walk
+ * and no copies.
  *
  * For `anyOf` / `oneOf`, an empty or list value takes an array branch when one
  * exists (it stays `[]`); otherwise the first branch whose type fits.
@@ -98,14 +85,15 @@ export function prepareForOutputSchema(value, schema) {
   for (const keyword of ['anyOf', 'oneOf']) {
     if (!Array.isArray(schema[keyword])) continue;
 
-    const branches = schema[keyword]
+    const { [keyword]: list, ...rest } = schema;
+    const branches = list
       .filter((branch) => branch && typeof branch === 'object')
-      .map((branch) => (branch.type === undefined && schema.type !== undefined ? { ...branch, type: schema.type } : branch));
+      .map((branch) => (branch.type === undefined && rest.type !== undefined ? { ...branch, type: rest.type } : branch));
     const wantsArray = Array.isArray(value);
     const branch = branches.find((b) => typesOf(b).includes(wantsArray ? 'array' : 'object'))
       ?? (wantsArray && value.length === 0 ? branches.find((b) => typesOf(b).includes('object')) : undefined);
 
-    if (branch) return prepareForOutputSchema(value, { ...schema, [keyword]: undefined, ...branch });
+    if (branch) return prepareForOutputSchema(value, { ...rest, ...branch });
   }
 
   const types = typesOf(schema);
@@ -114,21 +102,26 @@ export function prepareForOutputSchema(value, schema) {
 
   if (Array.isArray(value)) {
     if (value.length === 0 && allowsObject && !allowsArray) return {};
-    if (allowsArray && schema.items && typeof schema.items === 'object' && !Array.isArray(schema.items)) {
-      return value.map((item) => prepareForOutputSchema(item, schema.items));
-    }
-    return value;
+    const itemSchema = allowsArray && schema.items && typeof schema.items === 'object' && !Array.isArray(schema.items) ? schema.items : null;
+    if (!itemSchema) return value;
+
+    const items = value.map((item) => prepareForOutputSchema(item, itemSchema));
+    const changed = items.some((item, index) => item !== value[index]);
+    return changed ? items : value;
   }
 
   if (!allowsObject) return value;
 
   const properties = schema.properties && typeof schema.properties === 'object' && !Array.isArray(schema.properties) ? schema.properties : {};
   const additional = schema.additionalProperties && typeof schema.additionalProperties === 'object' ? schema.additionalProperties : null;
-  const out = {};
+  let out = value;
 
   for (const [key, child] of Object.entries(value)) {
     const childSchema = properties[key] ?? additional;
-    out[key] = childSchema ? prepareForOutputSchema(child, childSchema) : child;
+    const prepared = childSchema ? prepareForOutputSchema(child, childSchema) : child;
+    if (prepared === child) continue;
+    if (out === value) out = { ...value };
+    out[key] = prepared;
   }
 
   return out;
