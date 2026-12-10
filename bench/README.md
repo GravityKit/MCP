@@ -80,6 +80,7 @@ multi-step flows (add-then-act) graded on final persisted state.
 | `view-fields` | add, add-with-label, reorder, remove |
 | `view-widgets` | add (footer), add-then-remove |
 | `search` | add a search field, add + configure its input type (5-piece identity), horizontal (side-by-side) layout |
+| `live-filters` | narrow a View by a choice field, and a request for Live Filters by name: Live Filters on a GravityView Pro site; on a core site, the search bar, no Live Filters tool calls, and no claim that Live Filters were added |
 | `grid` | add a Layout Builder grid row, add row + place a field |
 
 Several tasks double as **regression guards** for the contract work — e.g.

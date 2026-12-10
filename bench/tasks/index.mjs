@@ -11,6 +11,7 @@
  *   view-fields    field add / settings / reorder / remove
  *   view-widgets   widget add / remove
  *   search         search-bar field add / configure / horizontal (side-by-side) layout
+ *   live-filters   choice fields → Live Filters on Pro, search bar on core
  *   grid           Layout Builder grid-row add / populate
  */
 
@@ -23,6 +24,7 @@ import views from './views.mjs';
 import viewFields from './view-fields.mjs';
 import viewWidgets from './view-widgets.mjs';
 import search from './search.mjs';
+import liveFilters from './live-filters.mjs';
 import grid from './grid.mjs';
 import charts from './charts.mjs';
 
@@ -36,6 +38,7 @@ export const TASKS = [
   ...viewFields,
   ...viewWidgets,
   ...search,
+  ...liveFilters,
   ...grid,
   ...charts,
 ];

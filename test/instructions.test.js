@@ -70,14 +70,18 @@ test('instructions string points at Live Filters and the one-call View build', (
   // `search` and `facets` (GVIEW-907). Older GravityView versions lack both, so
   // the text tells the agent to check the inputSchema rather than assume them.
   assert.match(instructions, /Live Filters/, 'instructions must mention Live Filters');
-  assert.match(instructions, /gv_view_facet_add/, 'instructions must name the Live Filters tool for older sites');
   assert.match(instructions, /`facets`/, 'instructions must name gv_view_create facets');
   assert.match(instructions, /inputSchema/, 'instructions must say to check the inputSchema for support');
 });
 
-test('instructions string says Live Filters need GravityView Pro, and what to do without it', () => {
-  // GravityView core registers no view-facet* abilities, so an agent on a core
-  // site must not recommend Live Filters.
+test('instructions string says Live Filters need GravityView Pro, without naming its tools', () => {
+  // GravityView core has no Live Filters tools. Any gv_view_facet_* name in this
+  // text made Haiku call that tool on a core site (4 to 6 of 6 bench runs), even
+  // when told to check its tool list first.
   assert.match(instructions, /Live Filters are part of GravityView Pro/, 'instructions must say Live Filters need GravityView Pro');
-  assert.match(instructions, /gv_view_facet_add is not in the tool list/, 'instructions must say how to tell the site lacks Live Filters');
+  assert.match(instructions, /no Live Filters tools/, 'instructions must say what a site without them looks like');
+  assert.doesNotMatch(instructions, /gv_view_facet/, 'instructions must not name a Live Filters tool');
+  // Asked for Live Filters on a core site, Haiku hunted through other tools and
+  // sent `facets` to gv_view_config_apply before answering.
+  assert.match(instructions, /say that Live Filters need GravityView Pro/, 'instructions must give the answer for a request the site cannot meet');
 });
