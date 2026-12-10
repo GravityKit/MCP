@@ -79,9 +79,14 @@ test('instructions string says Live Filters need GravityView Pro, without naming
   // text made Haiku call that tool on a core site (4 to 6 of 6 bench runs), even
   // when told to check its tool list first.
   assert.match(instructions, /Live Filters are part of GravityView Pro/, 'instructions must say Live Filters need GravityView Pro');
-  assert.match(instructions, /no Live Filters tools/, 'instructions must say what a site without them looks like');
+  assert.match(instructions, /no Live Filters tool is listed/, 'instructions must say how to tell a site lacks them');
   assert.doesNotMatch(instructions, /gv_view_facet/, 'instructions must not name a Live Filters tool');
   // Asked for Live Filters on a core site, Haiku hunted through other tools and
   // sent `facets` to gv_view_config_apply before answering.
   assert.match(instructions, /say that Live Filters need GravityView Pro/, 'instructions must give the answer for a request the site cannot meet');
+  // gv_view_config_apply stores any template_settings key without checking it, so
+  // one core run saved `facets` there and reported Live Filters added. Others
+  // searched 3 to 7 tools before answering.
+  assert.match(instructions, /template_settings cannot add them/, 'instructions must rule out template_settings as a way to add Live Filters');
+  assert.match(instructions, /answer without searching other tools/, 'instructions must tell the agent to answer at once on a site without Pro');
 });
