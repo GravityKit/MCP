@@ -74,3 +74,10 @@ test('instructions string points at Live Filters and the one-call View build', (
   assert.match(instructions, /`facets`/, 'instructions must name gv_view_create facets');
   assert.match(instructions, /inputSchema/, 'instructions must say to check the inputSchema for support');
 });
+
+test('instructions string says Live Filters need GravityView Pro, and what to do without it', () => {
+  // GravityView core registers no view-facet* abilities, so an agent on a core
+  // site must not recommend Live Filters.
+  assert.match(instructions, /Live Filters are part of GravityView Pro/, 'instructions must say Live Filters need GravityView Pro');
+  assert.match(instructions, /gv_view_facet_add is not in the tool list/, 'instructions must say how to tell the site lacks Live Filters');
+});
