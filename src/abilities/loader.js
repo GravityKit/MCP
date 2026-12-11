@@ -532,18 +532,6 @@ export function normalizeOutputSchema(raw) {
 }
 
 /**
- * An ability's registered output schema, with an empty `properties` (sent by PHP as `[]`) as a map.
- * Results are prepared against it; tools publish normalizeOutputSchema()'s form.
- *
- * @param {object} raw The catalog's `output_schema`, already known to be an object schema.
- * @returns {object}
- */
-function registeredOutputSchema(raw) {
-  const isMap = raw.properties && typeof raw.properties === 'object' && !Array.isArray(raw.properties);
-  return { ...raw, properties: isMap ? raw.properties : {} };
-}
-
-/**
  * Build MCP tool definitions + handlers from normalized entries.
  *
  * Collision guard: with naming delegated to the server and filtering no
@@ -656,7 +644,7 @@ function buildTools(wpClient, entries, source, { reservedNames, allowDelete = fa
     const outputSchema = normalizeOutputSchema(entry.rawOutputSchema);
     // Results are prepared against the schema the ability registered, as WordPress 7.2 prepares
     // them: the published one leaves out `const`, which can be what tells oneOf branches apart.
-    const valueSchema = outputSchema ? registeredOutputSchema(entry.rawOutputSchema) : undefined;
+    const valueSchema = outputSchema ? entry.rawOutputSchema : undefined;
 
     definitions.push({
       name: entry.toolName,

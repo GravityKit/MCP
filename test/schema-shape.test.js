@@ -294,6 +294,19 @@ test('a tool with no output schema (WordPress sends []) returns [] unchanged', a
   assert.deepEqual(await handler({ id: 1 }), []);
 });
 
+test('a result is prepared against the registered output schema, so a const still picks the oneOf branch', async () => {
+  const outputSchema = {
+    type: 'object',
+    oneOf: [
+      { properties: { kind: { type: 'string', const: 'board' }, settings: { type: 'object' } } },
+      { properties: { kind: { type: 'string', const: 'list' }, settings: { type: 'array' } } },
+    ],
+  };
+  const handler = await loadSettingsTool(outputSchema, { kind: 'board', settings: [] });
+
+  assert.deepEqual(await handler({ id: 1 }), { kind: 'board', settings: {} });
+});
+
 test('the converted result reaches the client as structuredContent {settings: {}}', async () => {
   const handler = await loadSettingsTool({ type: 'object', properties: { settings: { type: 'object' } } }, { settings: [] });
   const envelope = abilityToolResult(await handler({ id: 1 }), {});

@@ -29,19 +29,18 @@ const COUNT_KEYWORDS = ['minLength', 'maxLength', 'minItems', 'maxItems', 'minPr
 const STRING_KEYWORDS = ['title', 'description', 'pattern', 'format', '$comment'];
 // Keywords whose value is true or false.
 const BOOLEAN_KEYWORDS = ['uniqueItems', 'deprecated', 'readOnly', 'writeOnly'];
-// Keywords WordPress checks only under a type it knows, such as minLength for a string.
-const TYPE_KEYWORDS = [
-  'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'pattern',
-  'items', 'minItems', 'maxItems', 'uniqueItems', 'properties', 'patternProperties', 'additionalProperties',
-  'required', 'minProperties', 'maxProperties',
-];
 // Keys only WordPress reads. `$schema` names draft-04, which would make a client apply the wrong rules.
 const SERVER_ONLY_KEYS = ['$schema', 'sanitize_callback', 'validate_callback', 'arg_options'];
 // The names `type` can use.
 const TYPES = ['array', 'boolean', 'integer', 'null', 'number', 'object', 'string'];
 // Each bound and the keyword that makes it exclusive.
 const BOUNDS = { minimum: 'exclusiveMinimum', maximum: 'exclusiveMaximum' };
-const EXCLUSIVE_TO_BOUND = { exclusiveMinimum: 'minimum', exclusiveMaximum: 'maximum' };
+const EXCLUSIVE_TO_BOUND = Object.fromEntries(Object.entries(BOUNDS).map(([bound, flag]) => [flag, bound]));
+// Keywords WordPress checks only under a type it knows, such as minLength for a string.
+const TYPE_KEYWORDS = [
+  ...Object.keys(BOUNDS), ...Object.values(BOUNDS), ...COUNT_KEYWORDS, ...SCHEMA_KEYWORDS, ...SCHEMA_MAP_KEYWORDS,
+  'multipleOf', 'pattern', 'uniqueItems', 'required',
+];
 // The formats WordPress checks at least as strictly as clients do. The MCP SDK checks `uri`,
 // `date-time` and `email` more strictly than WordPress, so publishing them refuses values it accepts.
 const CLIENT_FORMATS = ['hex-color', 'ip', 'uuid'];
@@ -119,8 +118,8 @@ function toCount(value) {
  * @returns {boolean}
  */
 function isKnownType(type) {
-  const names = Array.isArray(type) ? type : [type];
-  return names.length > 0 && names.every((name) => typeof name === 'string' && TYPES.includes(name));
+  const names = typesOf({ type });
+  return names.length > 0 && names.every((name) => TYPES.includes(name));
 }
 
 /**
@@ -156,27 +155,13 @@ function publishesFormat(schema) {
 }
 
 /**
- * The walk's state: how many changes made the published schema differ from what WordPress enforces.
- * A branch that changed can match a value its WordPress form refuses, which decides oneOf.
- */
-class Walk {
-  constructor() {
-    this.changes = 0;
-  }
-
-  change() {
-    this.changes += 1;
-  }
-}
-
-/**
  * Convert a schema inside a list or a map, where an empty schema keeps an invalid one's place.
  */
 function convertChild(value, walk, isProperty = false, inheritedType = undefined) {
   const schema = convertSubschema(value, walk, isProperty, inheritedType);
   if (schema !== null) return schema;
 
-  walk.change();
+  walk.changes += 1;
   return {};
 }
 
@@ -186,7 +171,7 @@ function convertChild(value, walk, isProperty = false, inheritedType = undefined
  */
 function convertSubschema(value, walk, isProperty = false, inheritedType = undefined) {
   if (typeof value === 'boolean') {
-    if (!value) walk.change();
+    if (!value) walk.changes += 1;
     return true;
   }
 
@@ -214,7 +199,7 @@ function convertBound(node, bound, walk) {
   if (limit !== null) {
     const number = toNumber(limit);
     if (number === null) {
-      walk.change();
+      walk.changes += 1;
       return {};
     }
     return { [phpTruthy(flag) ? flagKeyword : bound]: number };
@@ -223,7 +208,7 @@ function convertBound(node, bound, walk) {
   const exclusive = typeof flag === 'boolean' ? null : toNumber(flag);
   if (exclusive !== null) return { [flagKeyword]: exclusive };
 
-  if (flag !== null) walk.change();
+  if (flag !== null) walk.changes += 1;
   return {};
 }
 
@@ -235,18 +220,18 @@ function convertBound(node, bound, walk) {
  */
 function convertRequired(value, walk, isProperty) {
   if (typeof value === 'boolean') {
-    if (value && !isProperty) walk.change();
+    if (value && !isProperty) walk.changes += 1;
     return null;
   }
   if (!isPhpArray(value)) {
-    walk.change();
+    walk.changes += 1;
     return null;
   }
 
   const names = [];
   for (const name of phpValues(value)) {
     if (typeof name === 'string' || Number.isInteger(name)) names.push(String(name));
-    else walk.change();
+    else walk.changes += 1;
   }
   return [...new Set(names)];
 }
@@ -257,7 +242,7 @@ function convertRequired(value, walk, isProperty) {
 function convertValue(keyword, value, walk, isProperty) {
   if (keyword === 'type') {
     if (isKnownType(value)) return typeof value === 'string' ? value : [...new Set(value)];
-    walk.change();
+    walk.changes += 1;
     return undefined;
   }
 
@@ -268,13 +253,13 @@ function convertValue(keyword, value, walk, isProperty) {
     if (keyword === 'additionalProperties' && typeof value === 'boolean') return value;
 
     const schema = convertSubschema(value, walk);
-    if (schema === null) walk.change();
+    if (schema === null) walk.changes += 1;
     return schema ?? undefined;
   }
 
   if (SCHEMA_MAP_KEYWORDS.includes(keyword)) {
     if (!isPhpArray(value)) {
-      walk.change();
+      walk.changes += 1;
       return undefined;
     }
     return Object.fromEntries(Object.entries(value).map(([name, sub]) => [name, convertChild(sub, walk, keyword === 'properties')]));
@@ -282,27 +267,27 @@ function convertValue(keyword, value, walk, isProperty) {
 
   if (COUNT_KEYWORDS.includes(keyword)) {
     const count = toCount(value);
-    if (count === null) walk.change();
+    if (count === null) walk.changes += 1;
     return count ?? undefined;
   }
 
   if (keyword === 'multipleOf') {
     const number = toNumber(value);
     if (number === null || number <= 0) {
-      walk.change();
+      walk.changes += 1;
       return undefined;
     }
     return number;
   }
 
   if (keyword === 'format' && !CLIENT_FORMATS.includes(value)) {
-    walk.change();
+    walk.changes += 1;
     return undefined;
   }
 
   if (STRING_KEYWORDS.includes(keyword)) {
     if (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) return String(value);
-    walk.change();
+    walk.changes += 1;
     return undefined;
   }
 
@@ -310,7 +295,7 @@ function convertValue(keyword, value, walk, isProperty) {
 
   if (keyword === 'enum' || keyword === 'examples') {
     if (!isPhpArray(value)) {
-      walk.change();
+      walk.changes += 1;
       return undefined;
     }
     const values = phpValues(value);
@@ -319,7 +304,7 @@ function convertValue(keyword, value, walk, isProperty) {
   }
 
   // A keyword WordPress does not check: const, not, allOf, $ref, if/then/else and the rest.
-  walk.change();
+  walk.changes += 1;
   return undefined;
 }
 
@@ -328,7 +313,7 @@ function convertValue(keyword, value, walk, isProperty) {
  */
 function convertBranches(value, walk, type) {
   if (!isPhpArray(value)) {
-    walk.change();
+    walk.changes += 1;
     return null;
   }
 
@@ -344,7 +329,7 @@ function convertBranches(value, walk, type) {
  * Convert one schema object and the schemas inside it.
  *
  * @param {object}  node          The schema, in WordPress's form.
- * @param {Walk}    walk          The walk's state.
+ * @param {{changes: number}}    walk          The walk's state.
  * @param {boolean} isProperty    Whether the node is a property under `properties`, where WordPress reads `required: true`.
  * @param {unknown} inheritedType For an anyOf or oneOf branch, the type of the schema it is in.
  * @returns {object}
@@ -384,10 +369,10 @@ function convertSchema(node, walk, isProperty = false, inheritedType = undefined
       // with a format, which many clients do not check. oneOf refuses a value that matches two
       // branches, so a client could refuse it; anyOf never does.
       const changedBranch = walk.changes > changesBefore;
-      const formatBranch = branches !== null && publishesFormat(branches);
+      const anyOfNeeded = keyword === 'oneOf' && (changedBranch || (branches !== null && publishesFormat(branches)));
 
-      if (keyword === 'oneOf' && (changedBranch || formatBranch)) {
-        walk.change();
+      if (anyOfNeeded) {
+        walk.changes += 1;
         if ('anyOf' in node) continue;
         keyword = 'anyOf';
       }
@@ -404,7 +389,7 @@ function convertSchema(node, walk, isProperty = false, inheritedType = undefined
     }
 
     if (keyword === 'items' && Array.isArray(value) && value.length > 0) {
-      walk.change();
+      walk.changes += 1;
       continue;
     }
 
@@ -412,14 +397,14 @@ function convertSchema(node, walk, isProperty = false, inheritedType = undefined
     if (converted !== undefined) out[keyword] = converted;
   }
 
-  if (skipped) walk.change();
+  if (skipped) walk.changes += 1;
 
   // WordPress reads `required: true` on properties only when the object has no required list.
   const properties = checksType && isPhpArray(node.properties) ? Object.entries(node.properties) : [];
   const flagged = properties.filter(([, sub]) => isPlainObject(sub) && sub.required === true).map(([name]) => name);
 
   if (out.required === undefined && flagged.length) out.required = flagged;
-  else if (out.required !== undefined && flagged.some((name) => !out.required.includes(name))) walk.change();
+  else if (out.required !== undefined && flagged.some((name) => !out.required.includes(name))) walk.changes += 1;
 
   return out;
 }
@@ -447,7 +432,7 @@ function convertSchema(node, walk, isProperty = false, inheritedType = undefined
 export function toDraft2020Schema(schema) {
   if (!isPlainObject(schema)) return schema;
 
-  return convertSchema(schema, new Walk());
+  return convertSchema(schema, { changes: 0 });
 }
 
 /**

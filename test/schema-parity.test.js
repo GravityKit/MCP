@@ -17,10 +17,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { toDraft2020Schema } from '../src/abilities/schema-shape.js';
-import { loadAbilitiesAsTools, FOUNDATION_CATALOG_ROUTE } from '../src/abilities/loader.js';
+import { toDraft2020Schema as publish } from '../src/abilities/schema-shape.js';
 
-const publish = (schema) => toDraft2020Schema(schema);
 
 test('the GravityCharts goal bound is published as the number 2020-12 needs, and oneOf stays', () => {
   const schema = {
@@ -267,41 +265,4 @@ test('converting twice gives the same schema as converting once', () => {
   const once = publish(wordpressStyle);
 
   assert.deepEqual(publish(once), once);
-});
-
-test('an ability result is prepared against the schema the ability registered, so a const still picks the branch', async () => {
-  const outputSchema = {
-    type: 'object',
-    oneOf: [
-      { properties: { kind: { type: 'string', const: 'board' }, settings: { type: 'object' } } },
-      { properties: { kind: { type: 'string', const: 'list' }, settings: { type: 'array' } } },
-    ],
-  };
-  const catalog = [{
-    name: 'gk-test/thing-get',
-    input_schema: { type: 'object', properties: {} },
-    output_schema: outputSchema,
-    meta: { gk_registered_by: 'gravitykit', mcp_tool_name: 'gt_thing_get', annotations: { readonly: true } },
-  }];
-  const wpClient = {
-    baseUrl: 'https://test.invalid',
-    httpClient: {
-      request: async (config) => {
-        if (config.url === FOUNDATION_CATALOG_ROUTE) {
-          const err = new Error('Request failed with status code 404');
-          err.response = { status: 404 };
-          throw err;
-        }
-        if (typeof config.url === 'string' && config.url.endsWith('/run')) {
-          return { data: { kind: 'board', settings: [] }, headers: {} };
-        }
-        return { data: catalog, headers: {} };
-      },
-    },
-  };
-
-  const { handlers, definitions } = await loadAbilitiesAsTools(wpClient);
-
-  assert.equal(definitions[0].name, 'gt_thing_get');
-  assert.deepEqual(await handlers.gt_thing_get({}), { kind: 'board', settings: {} });
 });
