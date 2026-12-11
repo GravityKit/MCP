@@ -87,6 +87,10 @@ test('instructions string says Live Filters need GravityView Pro, without naming
   // gv_view_config_apply stores any template_settings key without checking it, so
   // one core run saved `facets` there and reported Live Filters added. Others
   // searched 3 to 7 tools before answering.
-  assert.match(instructions, /template_settings cannot add them/, 'instructions must rule out template_settings as a way to add Live Filters');
+  assert.match(instructions, /template_settings and gv_view_config_apply cannot add them, even when the call succeeds/, 'instructions must rule out template_settings and gv_view_config_apply, whose success is no proof');
+  // "a `facets` input" sent 2 of 5 core runs to gv_view_config_apply with a
+  // top-level `facets`, which it refused. Only gv_view_create has that input.
+  assert.match(instructions, /gv_view_create's `facets` input/, 'instructions must say which tool takes `facets`');
+  assert.doesNotMatch(instructions, /or a `facets` input/, 'instructions must not suggest any tool takes `facets`');
   assert.match(instructions, /answer without searching other tools/, 'instructions must tell the agent to answer at once on a site without Pro');
 });
