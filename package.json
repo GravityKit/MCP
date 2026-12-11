@@ -1,6 +1,6 @@
 {
   "name": "@gravitykit/mcp",
-  "version": "2.6.2",
+  "version": "2.6.3",
   "description": "Build and maintain the applications your team needs using this MCP server for Gravity Forms and GravityKit.",
   "main": "src/index.js",
   "type": "module",
