@@ -157,17 +157,23 @@ export default [
       'What settings and options are possible for a LINE chart in GravityCharts on this site? ' +
       'Use the GravityCharts schema tools to find out, then list the available settings.',
     async grade({ client, telemetry }) {
-      // The clean path: gc_chart_schema_get called with chart_type "line".
+      // The clean path: gcharts_chart_schema_get called with chart_type "line".
       const schemaCall = (telemetry.toolCalls || []).find(
         (c) => /chart[_-]?schema[_-]?get/i.test(c.name || '') && !c.isError && !c.denied && String(c.input?.chart_type || '') === 'line',
       );
-      // Ground-truth vocabulary straight from the live schema (verified shape:
-      // { supported_settings: [...], dataset_schema.items.properties, schema.properties }).
+      // Ground-truth vocabulary straight from the live schema. Two shapes exist:
+      // the multiple-data-sources build (GCHARTS-4) returns
+      // { supported_settings: [...], dataset_schema.items.properties, schema.properties };
+      // the single-source build on develop (GCHARTS-89) returns
+      // { settings: {name: ...}, data_source_keys: [...] }.
+      const dataSourceKeys = data?.data_source_keys;
       const { data } = await client.ability('gk-gravitycharts/chart-schema-get', { chart_type: 'line' });
       const vocab = [
         ...(data?.supported_settings || []),
         ...Object.keys(data?.dataset_schema?.items?.properties || {}),
         ...Object.keys(data?.schema?.properties || {}),
+        ...Object.keys(data?.settings || {}),
+        ...(Array.isArray(dataSourceKeys) ? dataSourceKeys : Object.keys(dataSourceKeys || {})),
       ];
       // Drop tokens that are everyday words — they'd match prose incidentally.
       const generic = new Set(['min', 'max', 'id', 'name', 'label', 'color', 'title', 'fill', 'offset', 'datasets']);
@@ -182,7 +188,7 @@ export default [
       const pass = !!schemaCall && matches.length >= 3;
       return {
         pass,
-        detail: pass ? '' : `schemaCall=${!!schemaCall} namedSettings=${JSON.stringify(matches)} — wanted a clean gc_chart_schema_get(chart_type:"line") + >=3 real line-chart settings named in the answer`,
+        detail: pass ? '' : `schemaCall=${!!schemaCall} namedSettings=${JSON.stringify(matches)} — wanted a clean gcharts_chart_schema_get(chart_type:"line") + >=3 real line-chart settings named in the answer`,
       };
     },
   },
@@ -466,7 +472,7 @@ export default [
     },
   },
 
-  // ── Spec & validation (gc_chart_validate dry-run surface) ───────────────
+  // ── Spec & validation (gcharts_chart_validate dry-run surface) ───────────────
 
   {
     id: 'charts.validate-before-create',
@@ -484,7 +490,7 @@ export default [
       `Only create the chart if validation reports the configuration is valid.`,
     async grade({ client, state, telemetry }) {
       const calls = telemetry.toolCalls || [];
-      // Verified: gc_chart_validate is a dry-run — valid configs return {"valid":true,...}
+      // Verified: gcharts_chart_validate is a dry-run — valid configs return {"valid":true,...}
       // as a SUCCESSFUL (non-error) result and persist nothing.
       const vIdx = calls.findIndex((c) => /chart[_-]?validate/i.test(c.name || '') && !c.isError && !c.denied);
       const cIdx = calls.findIndex((c) => /chart[_-]?create/i.test(c.name || '') && !c.isError && !c.denied);
@@ -497,7 +503,7 @@ export default [
       const pass = validatedFirst && rendersOk;
       return {
         pass,
-        detail: pass ? '' : `validatedFirst=${validatedFirst}(vIdx=${vIdx},cIdx=${cIdx}) type=${r.type || '?'} rendered=${JSON.stringify(sums)} — wanted a clean gc_chart_validate BEFORE gc_chart_create + a bar chart rendering sums ${JSON.stringify(EXPECTED_SUMS)}`,
+        detail: pass ? '' : `validatedFirst=${validatedFirst}(vIdx=${vIdx},cIdx=${cIdx}) type=${r.type || '?'} rendered=${JSON.stringify(sums)} — wanted a clean gcharts_chart_validate BEFORE gcharts_chart_create + a bar chart rendering sums ${JSON.stringify(EXPECTED_SUMS)}`,
       };
     },
     async teardown({ client, state }) {
