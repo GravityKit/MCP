@@ -131,7 +131,7 @@ test('an ability tool returns {} for an empty object result, as WordPress 7.2 se
   assert.equal(JSON.stringify(result), '{"settings":{}}');
 });
 
-test('bounds inside if/then/else and $defs are rewritten too, and a property named exclusiveMinimum keeps its schema', () => {
+test('if/then/else and $defs, which WordPress does not check, are left out, and a property named exclusiveMinimum keeps its schema', () => {
   const out = toDraft2020Schema({
     type: 'object',
     properties: { exclusiveMinimum: { type: 'boolean' } },
@@ -140,9 +140,7 @@ test('bounds inside if/then/else and $defs are rewritten too, and a property nam
     $defs: { ratio: { type: 'number', maximum: 1, exclusiveMaximum: true } },
   });
 
-  assert.deepEqual(out.properties.exclusiveMinimum, { type: 'boolean' });
-  assert.deepEqual(out.then.properties.goal, { type: 'number', exclusiveMinimum: 0 });
-  assert.deepEqual(out.$defs.ratio, { type: 'number', exclusiveMaximum: 1 });
+  assert.deepEqual(out, { type: 'object', properties: { exclusiveMinimum: { type: 'boolean' } } });
 });
 
 test('a result with nothing to change comes back as the same object, and a changed one never mutates the original', () => {
@@ -211,7 +209,7 @@ test('a key named like an Object.prototype member still gets additionalPropertie
   assert.equal(JSON.stringify(prepareForOutputSchema({ constructor: [], toString: [] }, schema)), '{"constructor":{},"toString":{}}');
 });
 
-test('values inside enum, const, default and examples are data, not schemas, and are never rewritten', () => {
+test('values inside enum, default and examples are data, not schemas, and are never rewritten; const is left out', () => {
   const literal = { minimum: 0, exclusiveMinimum: true };
   const out = toDraft2020Schema({
     type: 'object',
@@ -222,18 +220,18 @@ test('values inside enum, const, default and examples are data, not schemas, and
   });
 
   assert.deepEqual(out.default, literal);
-  assert.deepEqual(out.const, literal);
+  assert.equal('const' in out, false);
   assert.deepEqual(out.enum, [literal]);
   assert.deepEqual(out.examples, [literal]);
 });
 
-test('a boolean subschema in a properties map is kept, even when the property is named exclusiveMinimum', () => {
+test('a boolean subschema in a properties map is published as true, which WordPress reads it as, even when the property is named exclusiveMinimum', () => {
   const out = toDraft2020Schema({ type: 'object', properties: { exclusiveMinimum: false, exclusiveMaximum: true } });
 
-  assert.deepEqual(out.properties, { exclusiveMinimum: false, exclusiveMaximum: true });
+  assert.deepEqual(out.properties, { exclusiveMinimum: true, exclusiveMaximum: true });
 });
 
-test('bounds are rewritten in tuple items, patternProperties, not and allOf', () => {
+test('bounds are rewritten in patternProperties, and tuple items, not and allOf, which WordPress does not check, are left out', () => {
   const bound = { type: 'number', minimum: 1, exclusiveMinimum: true };
   const out = toDraft2020Schema({
     type: 'object',
@@ -242,12 +240,8 @@ test('bounds are rewritten in tuple items, patternProperties, not and allOf', ()
     not: bound,
     allOf: [bound],
   });
-  const upgraded = { type: 'number', exclusiveMinimum: 1 };
 
-  assert.deepEqual(out.prefixItems, [upgraded]);
-  assert.deepEqual(out.patternProperties['^n_'], upgraded);
-  assert.deepEqual(out.not, upgraded);
-  assert.deepEqual(out.allOf, [upgraded]);
+  assert.deepEqual(out, { type: 'object', patternProperties: { '^n_': { type: 'number', exclusiveMinimum: 1 } } });
 });
 
 test('an input schema sent as a list of descriptors gets numeric bounds too', () => {
@@ -368,7 +362,7 @@ test('a list-shaped input schema drops server-owned params', () => {
   assert.deepEqual(out.required, ['id']);
 });
 
-test('WordPress-style required: true on a property moves into the parent required list', () => {
+test('WordPress-style required: true on a property moves into the parent required list when it has none', () => {
   const out = toDraft2020Schema({
     type: 'object',
     required: ['a'],
@@ -380,25 +374,22 @@ test('WordPress-style required: true on a property moves into the parent require
     },
   });
 
-  assert.deepEqual(out.required, ['a', 'b']);
+  // WordPress reads required: true only when the object has no required list, so b stays optional.
+  assert.deepEqual(out.required, ['a']);
   assert.deepEqual(out.properties.b, { type: 'integer' });
   assert.deepEqual(out.properties.c, { type: 'string' });
   assert.deepEqual(out.properties.nested.required, ['d']);
   assert.deepEqual(out.properties.nested.properties.d, { type: 'string' });
 });
 
-test('a tuple items list becomes prefixItems, and additionalItems becomes items', () => {
+test('a tuple items list and additionalItems, which WordPress does not check, are left out', () => {
   const out = toDraft2020Schema({
     type: 'array',
     items: [{ type: 'string' }, { type: 'number', minimum: 0, exclusiveMinimum: true }],
     additionalItems: { type: 'boolean' },
   });
 
-  assert.deepEqual(out, {
-    type: 'array',
-    prefixItems: [{ type: 'string' }, { type: 'number', exclusiveMinimum: 0 }],
-    items: { type: 'boolean' },
-  });
+  assert.deepEqual(out, { type: 'array' });
 });
 
 test('every published schema passes the 2020-12 metaschema', async () => {
