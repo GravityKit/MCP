@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.6.3] - 2026-12-11
 
-This release brings back GravityCharts' chart tools in Claude and fixes tools that failed on sites before WordPress 7.2.
+This release brings back GravityCharts' chart tools in AI clients that check tool schemas, and fixes tools that failed on sites before WordPress 7.2.
 
 ### 🐛 Fixed
 
-- **`gcharts_chart_create`, `gcharts_chart_patch` and `gcharts_chart_validate` show up in Claude again.** Claude refused the three tools because of how a chart's goal limit was written ("exclusiveMinimum must be number"). Tool schemas now list only the limits WordPress checks, in the form Claude accepts, using the same rule as GravityKit Foundation's catalog.
+- **`gcharts_chart_create`, `gcharts_chart_patch` and `gcharts_chart_validate` show up again.** AI clients that check tool schemas against JSON Schema 2020-12, Claude among them, left out the three tools because of how a chart's goal limit was written ("exclusiveMinimum must be number"). Tool schemas now list only the limits WordPress checks, in the 2020-12 form, using the same rule as GravityKit Foundation's catalog.
 - **Tools no longer fail when a result holds an empty object on sites before WordPress 7.2.** WordPress sent the empty object as `[]`, which did not match the tool's output schema. Those results now come back as `{}`.
 
 ### ✨ Added
