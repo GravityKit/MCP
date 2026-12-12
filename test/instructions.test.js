@@ -63,3 +63,34 @@ test('instructions string still names the discovery surface', () => {
     'instructions should name gk_reload_abilities for refreshing the catalog'
   );
 });
+
+test('instructions string points at Live Filters and the one-call View build', () => {
+  // Agents put choice fields in search bar dropdowns until a tool response named
+  // Live Filters, and built Views over 10+ calls before gv_view_create took
+  // `search` and `facets` (GVIEW-907). Older GravityView versions lack both, so
+  // the text tells the agent to check the inputSchema rather than assume them.
+  assert.match(instructions, /Live Filters/, 'instructions must mention Live Filters');
+  assert.match(instructions, /`facets`/, 'instructions must name gv_view_create facets');
+  assert.match(instructions, /inputSchema/, 'instructions must say to check the inputSchema for support');
+});
+
+test('instructions string says Live Filters need GravityView Pro, without naming its tools', () => {
+  // GravityView core has no Live Filters tools. Any gv_view_facet_* name in this
+  // text made Haiku call that tool on a core site (4 to 6 of 6 bench runs), even
+  // when told to check its tool list first.
+  assert.match(instructions, /Live Filters are part of GravityView Pro/, 'instructions must say Live Filters need GravityView Pro');
+  assert.match(instructions, /no Live Filters tool is listed/, 'instructions must say how to tell a site lacks them');
+  assert.doesNotMatch(instructions, /gv_view_facet/, 'instructions must not name a Live Filters tool');
+  // Asked for Live Filters on a core site, Haiku hunted through other tools and
+  // sent `facets` to gv_view_config_apply before answering.
+  assert.match(instructions, /say that Live Filters need GravityView Pro/, 'instructions must give the answer for a request the site cannot meet');
+  // gv_view_config_apply stores any template_settings key without checking it, so
+  // one core run saved `facets` there and reported Live Filters added. Others
+  // searched 3 to 7 tools before answering.
+  assert.match(instructions, /template_settings and gv_view_config_apply cannot add them, even when the call succeeds/, 'instructions must rule out template_settings and gv_view_config_apply, whose success is no proof');
+  // "a `facets` input" sent 2 of 5 core runs to gv_view_config_apply with a
+  // top-level `facets`, which it refused. Only gv_view_create has that input.
+  assert.match(instructions, /gv_view_create's `facets` input/, 'instructions must say which tool takes `facets`');
+  assert.doesNotMatch(instructions, /or a `facets` input/, 'instructions must not suggest any tool takes `facets`');
+  assert.match(instructions, /answer without searching other tools/, 'instructions must tell the agent to answer at once on a site without Pro');
+});

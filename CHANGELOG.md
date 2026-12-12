@@ -5,6 +5,12 @@ All notable changes to GravityKit MCP (formerly GravityMCP) will be documented i
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### ✨ Improved
+
+- **The server instructions describe building a GravityView View in fewer calls.** On GravityView versions that support it, `gv_views_list` with a `form_id` returns what a build needs, and `gv_view_create` adds the search bar and Live Filters in the same call. The instructions also point fields with choices to Live Filters on sites with GravityView Pro (and to the search bar on sites without it), and to `layout: "row"` on `gv_search_bar_add`. The older two-step layout method stays for sites on earlier versions.
+
 ## [2.6.3] - 2026-12-11
 
 This release brings back GravityCharts' chart tools in AI clients that check tool schemas, and fixes tools that failed on sites before WordPress 7.2.
