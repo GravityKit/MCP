@@ -94,3 +94,35 @@ test('instructions string says Live Filters need GravityView Pro, without naming
   assert.doesNotMatch(instructions, /or a `facets` input/, 'instructions must not suggest any tool takes `facets`');
   assert.match(instructions, /answer without searching other tools/, 'instructions must tell the agent to answer at once on a site without Pro');
 });
+
+test('instructions string does not send agents to a gv_search_bar_add layout input', () => {
+  // GravityView 3.15.1 has no `layout` input on gv_search_bar_add. Told to pass
+  // layout: "row" "when its inputSchema has `layout`", Haiku passed it anyway on
+  // 3.15.1, the call succeeded without arranging anything, and it reported the
+  // fields side by side (search.horizontal-layout 0 of 3; 3 of 3 without the
+  // sentence). The tool's own description documents `layout` once it exists.
+  assert.doesNotMatch(
+    instructions,
+    /layout: "row" to gv_search_bar_add|gv_search_bar_add[^.]*\blayout\b/,
+    'instructions must not point at a gv_search_bar_add layout input'
+  );
+});
+
+test('instructions string warns that gv_view_widget_patch replaces search_fields_section wholesale', () => {
+  // The two-step one-row method copies the whole section back. Without this
+  // warning an agent patches only the area_settings bucket and drops every
+  // existing search field.
+  assert.match(instructions, /gv_view_widget_patch replaces search_fields_section wholesale/, 'instructions must warn that the patch replaces the whole section');
+  assert.match(instructions, /every existing field/, 'instructions must say to keep every existing field');
+});
+
+test('instructions string keeps the other area_settings keys when setting the row layout', () => {
+  // A position bucket's area_settings also holds search_columns (GravityView
+  // 3.15.1, SearchWidget::add_search_area_settings). Writing a fresh
+  // {"layout": "row"} object over it, as the patch replaces the whole section,
+  // drops that setting.
+  assert.match(instructions, /keeping its other area_settings keys/, 'instructions must say to keep the bucket\'s other area_settings keys');
+  // search_columns N puts N fields per line (search-fields.php adds
+  // gv-search-columns-N), so a kept value of 1 leaves them stacked. "0" is Auto.
+  assert.match(instructions, /"search_columns": "0"/, 'instructions must set search_columns to "0" for one row');
+});
