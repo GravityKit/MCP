@@ -122,4 +122,7 @@ test('instructions string keeps the other area_settings keys when setting the ro
   // {"layout": "row"} object over it, as the patch replaces the whole section,
   // drops that setting.
   assert.match(instructions, /keeping its other area_settings keys/, 'instructions must say to keep the bucket\'s other area_settings keys');
+  // search_columns N puts N fields per line (search-fields.php adds
+  // gv-search-columns-N), so a kept value of 1 leaves them stacked. "0" is Auto.
+  assert.match(instructions, /"search_columns": "0"/, 'instructions must set search_columns to "0" for one row');
 });
