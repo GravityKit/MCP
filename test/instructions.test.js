@@ -94,3 +94,16 @@ test('instructions string says Live Filters need GravityView Pro, without naming
   assert.doesNotMatch(instructions, /or a `facets` input/, 'instructions must not suggest any tool takes `facets`');
   assert.match(instructions, /answer without searching other tools/, 'instructions must tell the agent to answer at once on a site without Pro');
 });
+
+test('instructions string does not send agents to a gv_search_bar_add layout input', () => {
+  // GravityView 3.15.1 has no `layout` input on gv_search_bar_add. Told to pass
+  // layout: "row" "when its inputSchema has `layout`", Haiku passed it anyway on
+  // 3.15.1, the call succeeded without arranging anything, and it reported the
+  // fields side by side (search.horizontal-layout 0 of 3; 3 of 3 without the
+  // sentence). The tool's own description documents `layout` once it exists.
+  assert.doesNotMatch(
+    instructions,
+    /layout: "row" to gv_search_bar_add|gv_search_bar_add[^.]*\blayout\b/,
+    'instructions must not point at a gv_search_bar_add layout input'
+  );
+});

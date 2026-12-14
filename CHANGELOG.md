@@ -11,7 +11,7 @@ This release helps AI agents add Live Filters and build a GravityView View in fe
 
 ### ✨ Improved
 
-- **The server instructions describe building a GravityView View in fewer calls.** On GravityView versions that support it, `gv_views_list` with a `form_id` returns what a build needs, and `gv_view_create` adds the search bar and Live Filters in the same call. The instructions also point fields with choices to Live Filters on sites with GravityView Pro (and to the search bar on sites without it), and to `layout: "row"` on `gv_search_bar_add`. The older two-step layout method stays for sites on earlier versions.
+- **The server instructions describe building a GravityView View in fewer calls.** On GravityView versions that support it, `gv_views_list` with a `form_id` returns what a build needs, and `gv_view_create` adds the search bar and Live Filters in the same call. The instructions also point fields with choices to Live Filters on sites with GravityView Pro (and to the search bar on sites without it).
 
 ## [2.6.3] - 2026-12-11
 
