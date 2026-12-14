@@ -115,3 +115,11 @@ test('instructions string warns that gv_view_widget_patch replaces search_fields
   assert.match(instructions, /gv_view_widget_patch replaces search_fields_section wholesale/, 'instructions must warn that the patch replaces the whole section');
   assert.match(instructions, /every existing field/, 'instructions must say to keep every existing field');
 });
+
+test('instructions string keeps the other area_settings keys when setting the row layout', () => {
+  // A position bucket's area_settings also holds search_columns (GravityView
+  // 3.15.1, SearchWidget::add_search_area_settings). Writing a fresh
+  // {"layout": "row"} object over it, as the patch replaces the whole section,
+  // drops that setting.
+  assert.match(instructions, /keeping its other area_settings keys/, 'instructions must say to keep the bucket\'s other area_settings keys');
+});
