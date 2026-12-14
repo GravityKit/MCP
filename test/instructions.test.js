@@ -107,3 +107,11 @@ test('instructions string does not send agents to a gv_search_bar_add layout inp
     'instructions must not point at a gv_search_bar_add layout input'
   );
 });
+
+test('instructions string warns that gv_view_widget_patch replaces search_fields_section wholesale', () => {
+  // The two-step one-row method copies the whole section back. Without this
+  // warning an agent patches only the area_settings bucket and drops every
+  // existing search field.
+  assert.match(instructions, /gv_view_widget_patch replaces search_fields_section wholesale/, 'instructions must warn that the patch replaces the whole section');
+  assert.match(instructions, /every existing field/, 'instructions must say to keep every existing field');
+});
