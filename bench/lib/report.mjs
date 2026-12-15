@@ -16,9 +16,10 @@ const pad = (s, n) => String(s).padEnd(n);
  * @param {object} params
  * @param {ReturnType<import('./score.mjs').aggregateTask>[]} params.aggregates
  * @param {ReturnType<import('./score.mjs').decideGate>} params.gate
+ * @param {{id: string, reason: string}[]} [params.skipped] Tasks unsupported on this site.
  * @param {string} params.stamp ISO timestamp (passed in — the runtime forbids Date.now in some contexts)
  */
-export function report({ aggregates, gate, stamp }) {
+export function report({ aggregates, skipped = [], gate, stamp }) {
   const lines = [];
   lines.push('');
   lines.push(`AI release gate — model: ${CONFIG.model}  ·  runs/task: ${CONFIG.runsPerTask}  ·  threshold: ${pct(gate.threshold)}`);
@@ -49,8 +50,9 @@ export function report({ aggregates, gate, stamp }) {
     lines.push(`⏱  ${overBudget.length} task(s) over the soft turn budget (does NOT fail the gate — efficiency signal): ${overBudget.map((a) => `${a.id} (${a.medianTurns}>${a.expectedTurns})`).join(', ')}`);
     lines.push('─'.repeat(78));
   }
+  for (const { id, reason } of skipped) lines.push(`Skipped ${id} — ${reason}`);
   if (gate.passed) {
-    lines.push(`✅ GATE PASSED — every task ≥ ${pct(gate.threshold)} on ${CONFIG.model}`);
+    lines.push(`✅ GATE PASSED — every scored task ≥ ${pct(gate.threshold)} on ${CONFIG.model}`);
   } else {
     lines.push(`❌ GATE FAILED — ${gate.failures.length} task(s) below ${pct(gate.threshold)} on a small model:`);
     for (const f of gate.failures) {
@@ -76,7 +78,7 @@ export function report({ aggregates, gate, stamp }) {
 
   mkdirSync(CONFIG.outDir, { recursive: true });
   const artifact = join(CONFIG.outDir, `gate-${stamp.replace(/[:.]/g, '-')}.json`);
-  writeFileSync(artifact, JSON.stringify({ stamp, model: CONFIG.model, config: { runsPerTask: CONFIG.runsPerTask, threshold: gate.threshold }, aggregates, gate }, null, 2));
+  writeFileSync(artifact, JSON.stringify({ stamp, model: CONFIG.model, config: { runsPerTask: CONFIG.runsPerTask, threshold: gate.threshold }, aggregates, skipped, gate }, null, 2));
   console.log(`Report: ${artifact}\n`);
   return artifact;
 }
