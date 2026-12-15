@@ -11,7 +11,7 @@
  *   view-fields    field add / settings / reorder / remove
  *   view-widgets   widget add / remove
  *   search         search-bar field add / configure / horizontal (side-by-side) layout
- *   live-filters   choice fields → Live Filters on Pro, search bar on core
+ *   live-filters   Status filter, search fallback and one-write View creation
  *   grid           Layout Builder grid-row add / populate
  */
 

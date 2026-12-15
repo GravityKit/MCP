@@ -109,7 +109,14 @@ async function main() {
     console.log(`Transcripts: ${traceDir}\n`);
 
     const aggregates = [];
+    const skipped = [];
     for (const task of tasks) {
+      const reason = await task.skipReason?.(client);
+      if (reason) {
+        skipped.push({ id: task.id, reason });
+        console.log(`  Skipping ${task.id} — ${reason}`);
+        continue;
+      }
       aggregates.push(await runTask(task, client, mcpConfigPath, traceDir));
       // Persist after every task so a long run (or a killed shell) still yields
       // partial results to inspect.
@@ -119,8 +126,13 @@ async function main() {
       } catch { /* best effort */ }
     }
 
+    if (!aggregates.length) {
+      console.error('No selected tasks are supported on this site.');
+      process.exitCode = 2;
+      return;
+    }
     gate = decideGate(aggregates, CONFIG.successThreshold);
-    report({ aggregates, gate, stamp });
+    report({ aggregates, skipped, gate, stamp });
   } finally {
     // Always tear the minted site down — even if provisioning's downstream steps,
     // the task loop, or reporting threw — so a crash never leaks a Docker site.

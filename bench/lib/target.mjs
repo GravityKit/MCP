@@ -91,6 +91,16 @@ export function makeClient(target) {
   }
 
   return {
+    /** Only WordPress's explicit missing-ability response means unsupported. */
+    async abilityDefinition(name) {
+      const { status, data } = await wp.get(`/wp-abilities/v1/abilities/${name}`);
+      const missing = status === 404 && data?.code === 'rest_ability_not_found';
+      if (missing) return null;
+      const valid = status === 200 && data?.name === name && data.input_schema?.properties;
+      if (!valid) throw new Error(`Cannot inspect ${name} (HTTP ${status})`);
+      return data;
+    },
+
     /** Create a throwaway form (Name / Email / Last Name / Status). Returns {id, title}.
      *  Field 4 is a Drop Down so search tasks can exercise choice-based search
      *  inputs (select/radio/link) — a text field only supports input_text.
