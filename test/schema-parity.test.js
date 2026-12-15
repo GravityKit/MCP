@@ -1,5 +1,5 @@
 /**
- * The schema rule Foundation's catalog publishes (Foundation `Json::schema_2020_12()`, GKFOUND-188),
+ * The schema rule Foundation's catalog publishes (Foundation `Json::schema_for_client()`, GKFOUND-188),
  * applied here too, so a connection that reads WordPress core's catalog gets the same tool schema
  * as one that reads Foundation's.
  *
