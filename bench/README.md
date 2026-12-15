@@ -80,7 +80,20 @@ multi-step flows (add-then-act) graded on final persisted state.
 | `view-fields` | add, add-with-label, reorder, remove |
 | `view-widgets` | add (footer), add-then-remove |
 | `search` | add a search field, add + configure its input type (5-piece identity), horizontal (side-by-side) layout |
+| `live-filters` | narrow by Status, request Live Filters by name, and create a searchable Table View with a Status filter in one write |
 | `grid` | add a Layout Builder grid row, add row + place a field |
+
+The Live Filters tasks check which abilities WordPress exposes to this connection.
+When available, both existing-View tasks require an enabled Status facet. Otherwise
+the first requires a Status search field and the second an explanation that Live
+Filters require GravityView Pro. Neither accepts a false success claim or an attempt
+to save unsupported filter settings. A failed capability check is a harness error.
+
+`live-filters.create-in-one-call` runs only when the site also offers `search` and
+`facets` on `gv_view_create`. Discovery, dry runs and verification reads are fine.
+The grader checks for one write and reads back the form, columns, search field
+and enabled facet. Unsupported tasks are reported as skipped. Selecting only
+unsupported tasks exits with code 2.
 
 Several tasks double as **regression guards** for the contract work — e.g.
 `discovery.*` (empty-input 400s), `authoring.create-view-seeded` (seed-body 400),

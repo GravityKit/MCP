@@ -63,3 +63,60 @@ test('instructions string still names the discovery surface', () => {
     'instructions should name gk_reload_abilities for refreshing the catalog'
   );
 });
+
+test('instructions string points at Live Filters and the one-call View build', () => {
+  // Agents put choice fields in search bar dropdowns until a tool response named
+  // Live Filters, and built Views over 10+ calls before gv_view_create took
+  // `search` and `facets` (GVIEW-907). Older GravityView versions lack both, so
+  // the text tells the agent to check the inputSchema rather than assume them.
+  assert.match(instructions, /gv_views_list with form_id/);
+  assert.match(instructions, /gv_view_create[^\n]*`search`[^\n]*`facets`[^\n]*inputSchema/);
+});
+
+test('instructions distinguish tool availability from the installed edition', () => {
+  // Naming individual Pro tools led small models to call them even on core.
+  assert.doesNotMatch(instructions, /gv_view_facet/);
+  assert.match(instructions, /Live Filters need GravityView Pro/);
+  assert.match(instructions, /no Live Filters tool is listed[^\n]*search bar/);
+  assert.match(instructions, /answer without searching other tools/);
+  assert.doesNotMatch(instructions, /site lacks GravityView Pro/);
+});
+
+test('instructions rule out storing Live Filters in template_settings across versions', () => {
+  // Older sites accept arbitrary template settings without enabling any filters.
+  // Newer versions can expose real facets inputs on both create and apply.
+  assert.match(instructions, /Never (?:put|store) Live Filters in template_settings/);
+  assert.doesNotMatch(instructions, /gv_view_config_apply cannot add|Only [^\n]*gv_view_create[^\n]*add them/);
+});
+
+test('instructions string does not send agents to a gv_search_bar_add layout input', () => {
+  // GravityView 3.15.1 has no `layout` input on gv_search_bar_add. Told to pass
+  // layout: "row" "when its inputSchema has `layout`", Haiku passed it anyway on
+  // 3.15.1, the call succeeded without arranging anything, and it reported the
+  // fields side by side (search.horizontal-layout 0 of 3; 3 of 3 without the
+  // sentence). The tool's own description documents `layout` once it exists.
+  assert.doesNotMatch(
+    instructions,
+    /layout: "row" to gv_search_bar_add|gv_search_bar_add[^.]*\blayout\b/,
+    'instructions must not point at a gv_search_bar_add layout input'
+  );
+});
+
+test('instructions string warns that gv_view_widget_patch replaces search_fields_section wholesale', () => {
+  // The two-step one-row method copies the whole section back. Without this
+  // warning an agent patches only the area_settings bucket and drops every
+  // existing search field.
+  assert.match(instructions, /gv_view_widget_patch replaces search_fields_section wholesale/, 'instructions must warn that the patch replaces the whole section');
+  assert.match(instructions, /every existing field/, 'instructions must say to keep every existing field');
+});
+
+test('instructions string keeps the other area_settings keys when setting the row layout', () => {
+  // A position bucket's area_settings also holds search_columns (GravityView
+  // 3.15.1, SearchWidget::add_search_area_settings). Writing a fresh
+  // {"layout": "row"} object over it, as the patch replaces the whole section,
+  // drops that setting.
+  assert.match(instructions, /keeping its other area_settings keys/, 'instructions must say to keep the bucket\'s other area_settings keys');
+  // search_columns N puts N fields per line (search-fields.php adds
+  // gv-search-columns-N), so a kept value of 1 leaves them stacked. "0" is Auto.
+  assert.match(instructions, /"search_columns": "0"/, 'instructions must set search_columns to "0" for one row');
+});
