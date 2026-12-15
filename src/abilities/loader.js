@@ -642,8 +642,9 @@ function buildTools(wpClient, entries, source, { reservedNames, allowDelete = fa
     // The MCP annotations mirror the ability's: without them clients get
     // no destructive signal (no confirmation before gv_view_delete).
     const outputSchema = normalizeOutputSchema(entry.rawOutputSchema);
-    // Results are prepared against the schema the ability registered, as WordPress 7.2 prepares
-    // them: the published one leaves out `const`, which can be what tells oneOf branches apart.
+    // Results are prepared against the schema the catalog sent, before the conversion above leaves
+    // out `const`, which can be what tells oneOf branches apart. WordPress's own list sends the
+    // registered schema; Foundation's catalog can leave `const` out itself.
     const valueSchema = outputSchema ? entry.rawOutputSchema : undefined;
 
     definitions.push({
