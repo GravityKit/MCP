@@ -5,6 +5,12 @@ All notable changes to GravityKit MCP (formerly GravityMCP) will be documented i
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### ✨ Added
+
+- **GravityKit MCP asks you before an AI assistant changes which entries a View shows.** Turning off "Show only approved entries", or changing a saved View's filters, now opens a yes/no prompt that the assistant can't answer for you. It needs an AI app that supports MCP prompts (elicitation) and the GravityView release after 3.15.2; in other apps the assistant has to ask you in the chat.
+
 ## [2.7.0] - 2026-12-15
 
 This release helps AI agents add Live Filters and build a GravityView View in fewer calls.
