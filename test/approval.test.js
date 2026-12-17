@@ -1,6 +1,6 @@
 /**
  * Changes a person has to approve: the server asks them through MCP elicitation, so the agent
- * cannot answer for them. The last test runs the real server against a fake WordPress site.
+ * cannot answer for them. The last tests run the real server against a fake WordPress site.
  */
 
 import test from 'node:test';
@@ -71,11 +71,17 @@ test('closing the prompt or failing to show it saves nothing', async () => {
 });
 
 test('a call with other mistakes goes back to the agent before the person is asked', async () => {
-  const mistake = { code: 'gv_rest_invalid_template_setting', setting: 'page_size' };
+  const mistake = { code: 'gv_rest_invalid_template_setting', message: 'page_size must be a number.', setting: 'page_size' };
   const { asked, ask } = answer('accept');
   const error = refusal(APPROVAL, mistake);
 
-  await assert.rejects(runWithApproval({ input: {}, call: async () => { throw error; }, ask }), error);
+  await assert.rejects(runWithApproval({ input: {}, call: async () => { throw error; }, ask }), (thrown) => {
+    const { code, message, data } = thrown.response.data;
+    assert.equal(code, mistake.code);
+    assert.match(message, /page_size must be a number.*the person is asked/s);
+    assert.deepEqual(data, { status: 409, errors: [mistake] });
+    return true;
+  });
   assert.equal(asked.length, 0);
 });
 
@@ -94,6 +100,19 @@ test('an approval error without a question still says what changes', async () =>
 
   await runWithApproval({ input: {}, call, ask });
   assert.match(asked[0], /"visibility" to "public"/);
+
+  const unnamed = answer('accept');
+  await runWithApproval({ input: {}, call: site({ code: 'gb_approval_required', setting: 'visibility' }).call, ask: unnamed.ask });
+  assert.equal(unnamed.asked[0], 'Change "visibility"?');
+});
+
+test('a question is one line, whole, with no characters that hide or reorder text', async () => {
+  const question = `View "A\nB\u202e\u2066\u0007" (ID 5): change "Search Value" from "${'x'.repeat(600)}" to "Bob"?`;
+  const { call } = site({ ...FILTER, question });
+  const { asked, ask } = answer('accept');
+
+  await runWithApproval({ input: {}, call, ask });
+  assert.equal(asked[0], `View "A B" (ID 5): change "Search Value" from "${'x'.repeat(600)}" to "Bob"?`);
 });
 
 test('person_approved is hidden only from clients that can ask the person', () => {
@@ -114,7 +133,7 @@ test('person_approved is hidden only from clients that can ask the person', () =
 });
 
 /** A WordPress site with one ability that needs approval. */
-async function fakeSite() {
+async function fakeSite({ listsApproval = true } = {}) {
   const bodies = [];
   const server = createServer((req, res) => {
     let raw = '';
@@ -126,7 +145,7 @@ async function fakeSite() {
           name: 'gk-gravityview/view-settings-patch',
           mcp_tool_name: 'gv_view_settings_patch',
           description: 'Patch settings',
-          input_schema: { type: 'object', properties: { id: { type: 'integer' }, person_approved: { type: 'array', items: { type: 'string' } } } },
+          input_schema: { type: 'object', properties: { id: { type: 'integer' }, ...(listsApproval && { person_approved: { type: 'array', items: { type: 'string' } } }) } },
           annotations: { readonly: false, destructive: false, idempotent: true },
         }]);
       }
@@ -183,6 +202,22 @@ test('the running server asks a client that shows prompts, and leaves other clie
   } finally {
     await asking.close();
     await plain.close();
+    wp.close();
+  }
+});
+
+test('a tool list older than the site still asks the person', async () => {
+  const wp = await fakeSite({ listsApproval: false });
+  const asked = [];
+  const client = await connect(wp.url, { elicitation: {} }, async (request) => { asked.push(request.params); return { action: 'decline' }; });
+  try {
+    const refused = await client.callTool({ name: 'gv_view_settings_patch', arguments: { id: 5, person_approved: ['show_only_approved'] } });
+    assert.ok(refused.isError);
+    assert.match(refused.content[0].text, /said no/);
+    assert.equal(asked.length, 1);
+    assert.deepEqual(wp.bodies, [{ id: 5 }]);
+  } finally {
+    await client.close();
     wp.close();
   }
 });

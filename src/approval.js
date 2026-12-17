@@ -9,7 +9,8 @@
 
 const INPUT = 'person_approved';
 const APPROVAL_CODE = /_approval_required$/;
-const MAX_QUESTION_LENGTH = 500;
+// Control characters, and the marks that reorder text, could make a question read as something else.
+const HIDDEN_CHARACTERS = /[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
 
 /**
  * @param {object|undefined} capabilities The client's capabilities.
@@ -20,14 +21,6 @@ export function canAskPerson(capabilities) {
 }
 
 /**
- * @param {object|undefined} definition A tool definition.
- * @returns {boolean}
- */
-export function takesApproval(definition) {
-  return Boolean(definition?.inputSchema?.properties?.[INPUT]);
-}
-
-/**
  * The tool definitions without `person_approved`, for a client whose person answers the prompt instead.
  *
  * @param {object[]|null} definitions
@@ -35,31 +28,46 @@ export function takesApproval(definition) {
  */
 export function hideApprovalInput(definitions) {
   return (definitions ?? []).map((definition) => {
-    if (!takesApproval(definition)) return definition;
+    if (!definition?.inputSchema?.properties?.[INPUT]) return definition;
     const { [INPUT]: _hidden, ...properties } = definition.inputSchema.properties;
     return { ...definition, inputSchema: { ...definition.inputSchema, properties } };
   });
 }
 
-/**
- * The changes a refused call needs approval for. Empty when anything else is wrong with the call: the agent
- * fixes that first, so the person is asked once, about the change that will be saved.
- */
-function changesToApprove(error) {
+function needsApproval(error) {
+  return APPROVAL_CODE.test(error?.code ?? '') && typeof error.setting === 'string';
+}
+
+/** The errors in a refused call: the changes that need approval, and everything else wrong with it. */
+function splitErrors(error) {
   const body = error?.response?.data;
   const listed = body?.data?.errors;
-  const errors = Array.isArray(listed) && listed.length > 0 ? listed : [{ code: body?.code, ...body?.data }];
-  const allNeedApproval = errors.every((e) => APPROVAL_CODE.test(e?.code ?? '') && typeof e.setting === 'string');
-  return allNeedApproval ? errors : [];
+  const errors = Array.isArray(listed) && listed.length > 0 ? listed : [{ ...body?.data, code: body?.code, message: body?.message }];
+  return { changes: errors.filter(needsApproval), mistakes: errors.filter((e) => !needsApproval(e)) };
+}
+
+/**
+ * The refusal for a call that also has mistakes, without the approval errors: their message tells the agent to
+ * ask and to send `person_approved`, which this server does itself.
+ */
+function withoutApprovalErrors(error, mistakes) {
+  const { response } = error;
+  const [first] = mistakes;
+  const message = `${first.message ?? 'The request was refused.'} Nothing was saved. Fix this and send the whole request again; the person is asked about the changes that need their approval then.`;
+  return Object.assign(new Error(message), {
+    response: {
+      ...response,
+      data: { code: first.code, message, data: { ...first.data, status: first.status ?? response.data.data?.status, errors: mistakes } },
+    },
+  });
 }
 
 function questionFor({ question, setting, received_value: value }) {
   const text = typeof question === 'string' && question.trim() !== ''
     ? question
-    : `Change "${setting}" to "${typeof value === 'string' ? value : JSON.stringify(value)}"?`;
+    : `Change "${setting}"${value === undefined ? '' : ` to "${typeof value === 'string' ? value : JSON.stringify(value)}"`}?`;
   // View titles and values come from the site and the agent: one line each, so none can pose as another question.
-  const line = text.replace(/\s+/g, ' ').trim();
-  return line.length > MAX_QUESTION_LENGTH ? `${line.slice(0, MAX_QUESTION_LENGTH)}…` : line;
+  return text.replace(/\s+/g, ' ').replace(HIDDEN_CHARACTERS, '').trim();
 }
 
 function promptFor(changes) {
@@ -85,8 +93,14 @@ export async function runWithApproval({ input, call, ask }) {
     try {
       return await call(approved.length > 0 ? { ...request, [INPUT]: [...approved] } : request);
     } catch (error) {
+      const { changes: refused, mistakes } = splitErrors(error);
+      if (refused.length === 0) throw error;
+      // The agent fixes its mistakes before the person is asked. A site can still find one after they say yes,
+      // and then the corrected call asks again: an approval covers one call.
+      if (mistakes.length > 0) throw withoutApprovalErrors(error, mistakes);
+
       // A site can name the changes over several refusals, so ask about the ones not asked about yet.
-      const changes = changesToApprove(error).filter((change) => !approved.includes(change.setting));
+      const changes = refused.filter((change) => !approved.includes(change.setting));
       if (changes.length === 0) throw error;
 
       const action = await ask(promptFor(changes)).then((answer) => answer?.action, () => 'cancel');

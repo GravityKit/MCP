@@ -25,7 +25,7 @@ import { stripEmpty, stripEntryMetaFromResponse, abilityToolResult } from './uti
 import { WordPressClient } from './wp-client.js';
 import { loadAbilitiesAsTools } from './abilities/loader.js';
 import { runPlaneInit, buildToolList, classifyAbilityCall, resolveAbilitiesListTimeoutMs, stripControlParams, parseAllowDestructive, abilitiesStatusNote } from './server-runtime.js';
-import { canAskPerson, hideApprovalInput, runWithApproval, takesApproval } from './approval.js';
+import { canAskPerson, hideApprovalInput, runWithApproval } from './approval.js';
 import { VERSION } from './version.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -340,9 +340,8 @@ const APPROVAL_TIMEOUT_MS = 10 * 60_000;
  */
 function callAbility(name, input, signal) {
   const handler = abilityToolHandlers[name];
-  const definition = abilityToolDefinitions?.find((tool) => tool.name === name);
-  const asksPerson = takesApproval(definition) && canAskPerson(server.getClientCapabilities());
-  if (!asksPerson) return handler(input);
+  // For every ability: the tool list can be older than the site, and not show yet that one takes approval.
+  if (!canAskPerson(server.getClientCapabilities())) return handler(input);
 
   return runWithApproval({
     input,
