@@ -7,7 +7,7 @@
  *    a whole tool over one keyword they cannot read ("exclusiveMinimum must be number"), which made
  *    GravityCharts' chart tools vanish from Claude. toDraft2020Schema() publishes only the limits
  *    WordPress enforces, in 2020-12 form: the rule Foundation's catalog uses
- *    (`Json::schema_2020_12()`, GKFOUND-188), so a connection reading WordPress core's catalog gets
+ *    (`Json::schema_for_client()`, GKFOUND-188), so a connection reading WordPress core's catalog gets
  *    the same schema as one reading Foundation's.
  *
  * 2. Empty objects. PHP encodes an empty array as `[]` even where the output
@@ -411,7 +411,7 @@ function convertSchema(node, walk, isProperty = false, inheritedType = undefined
 
 /**
  * The schema in JSON Schema 2020-12 form, with only the limits WordPress enforces, as Foundation's
- * catalog publishes it (`Json::schema_2020_12()`). A published schema may accept a value WordPress
+ * catalog publishes it (`Json::schema_for_client()`). A published schema may accept a value WordPress
  * refuses (WordPress still refuses it and sends its error back), but never refuses a value
  * WordPress accepts. Returns a fresh schema; never mutates the input.
  *

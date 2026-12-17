@@ -25,6 +25,7 @@ import { stripEmpty, stripEntryMetaFromResponse, abilityToolResult } from './uti
 import { WordPressClient } from './wp-client.js';
 import { loadAbilitiesAsTools } from './abilities/loader.js';
 import { runPlaneInit, buildToolList, classifyAbilityCall, resolveAbilitiesListTimeoutMs, stripControlParams, parseAllowDestructive, abilitiesStatusNote } from './server-runtime.js';
+import { canAskPerson, hideApprovalInput, runWithApproval } from './approval.js';
 import { VERSION } from './version.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -328,6 +329,28 @@ function wrapViewHandler(handler, params = {}) {
       return createErrorResponse(message, details);
     }
   };
+}
+
+// People read and think before they answer; the SDK's default is 60 seconds.
+const APPROVAL_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * Runs an ability tool. A change the site wants a person to approve is put to them directly
+ * when the client can show a prompt.
+ */
+function callAbility(name, input, signal) {
+  const handler = abilityToolHandlers[name];
+  // For every ability: the tool list can be older than the site, and not show yet that one takes approval.
+  if (!canAskPerson(server.getClientCapabilities())) return handler(input);
+
+  return runWithApproval({
+    input,
+    call: handler,
+    ask: (message) => server.elicitInput(
+      { message, requestedSchema: { type: 'object', properties: {} } },
+      { signal, timeout: APPROVAL_TIMEOUT_MS }
+    ),
+  });
 }
 
 // =================================
@@ -832,7 +855,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
       gfReady: !!gravityFormsClient,
       gfToolDefs: GF_TOOL_DEFINITIONS,
       fieldOpTools: fieldOperationTools,
-      abilityDefs: abilityToolDefinitions,
+      abilityDefs: canAskPerson(server.getClientCapabilities()) ? hideApprovalInput(abilityToolDefinitions) : abilityToolDefinitions,
       gkReloadDef,
     })
   };
@@ -843,7 +866,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 // =================================
 
 // Forms Management Handlers
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
+server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   const { name, arguments: params } = request.params;
   // `params` keeps the control flags for wrapHandler (compact); `input` is
   // what goes to the site — control params must never reach WordPress
@@ -1005,7 +1028,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
       switch (classifyAbilityCall({ name, hasWpClient: !!wpClient, handlers: abilityToolHandlers })) {
         case 'dispatch':
-          return wrapViewHandler(() => abilityToolHandlers[name](input), params)();
+          return wrapViewHandler(() => callAbility(name, input, extra.signal), params)();
         case 'no-wp-client':
           return createErrorResponse(
             'WordPress client not initialized. Set GRAVITYKIT_WP_URL + GRAVITYKIT_WP_USERNAME + GRAVITYKIT_WP_APP_PASSWORD in .env (or reuse GRAVITY_FORMS_BASE_URL / GRAVITY_FORMS_CONSUMER_KEY / GRAVITY_FORMS_CONSUMER_SECRET when the same WP install hosts both surfaces).'
