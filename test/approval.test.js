@@ -221,3 +221,17 @@ test('a tool list older than the site still asks the person', async () => {
     wp.close();
   }
 });
+
+test('an app that claims prompts but shows none saves nothing, and the agent is told why', async () => {
+  const wp = await fakeSite();
+  const client = await connect(wp.url, { elicitation: {} });
+  try {
+    const refused = await client.callTool({ name: 'gv_view_settings_patch', arguments: { id: 5, person_approved: ['show_only_approved'] } });
+    assert.ok(refused.isError);
+    assert.match(refused.content[0].text, /this session cannot show prompts.*Nothing was saved/s);
+    assert.deepEqual(wp.bodies, [{ id: 5 }]);
+  } finally {
+    await client.close();
+    wp.close();
+  }
+});
