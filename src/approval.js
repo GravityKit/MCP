@@ -9,8 +9,8 @@
 
 const INPUT = 'person_approved';
 const APPROVAL_CODE = /_approval_required$/;
-// Control characters, and the marks that reorder text, could make a question read as something else.
-const HIDDEN_CHARACTERS = /[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu;
+// Control and invisible characters, including the ones that reorder text, could make a question read as something else.
+const HIDDEN_CHARACTERS = /[\p{Cc}\p{Cf}]/gu;
 
 /**
  * @param {object|undefined} capabilities The client's capabilities.

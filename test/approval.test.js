@@ -107,7 +107,7 @@ test('an approval error without a question still says what changes', async () =>
 });
 
 test('a question is one line, whole, with no characters that hide or reorder text', async () => {
-  const question = `View "A\nB\u202e\u2066\u0007" (ID 5): change "Search Value" from "${'x'.repeat(600)}" to "Bob"?`;
+  const question = `View "A\nB\u202e\u2066\u061c\u200b\u0007" (ID 5): change "Search Value" from "${'x'.repeat(600)}" to "Bob"?`;
   const { call } = site({ ...FILTER, question });
   const { asked, ask } = answer('accept');
 
