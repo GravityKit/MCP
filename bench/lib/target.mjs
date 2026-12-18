@@ -203,7 +203,9 @@ export function makeClient(target) {
       const res = await wp.post(`/wp-abilities/v1/abilities/gk-gravityview/view-create/run`, { input });
       const id = Number(res.data?.view_id);
       if (!id) throw new Error(`createView failed (${res.status}): ${JSON.stringify(res.data).slice(0, 200)}`);
-      return { id, title };
+      // GravityView 3.16.0+ creates Views with Enhanced Security on: only the
+      // shortcode that carries the View's secret renders on a page.
+      return { id, title, shortcode: res.data?.shortcode || `[gravityview id="${id}"]` };
     },
 
     /** Full View config (template, fields, widgets) for state assertions. */
