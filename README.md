@@ -148,7 +148,7 @@ When [GravityKit Foundation](https://www.gravitykit.com) is active on the connec
 
 Tools that delete or overwrite data, such as `gv_view_delete` or `gb_board_delete`, stay disabled until you name them in `GRAVITYKIT_MCP_ALLOW_DESTRUCTIVE`: an exact tool name, a product prefix such as `gb`, or `all`.
 
-Some changes need your approval, such as a View showing entries nobody approved, or a change to a saved View's filters. In AI apps that support MCP prompts (elicitation), GravityKit MCP asks you directly and saves the change only when you accept. In other apps, the AI assistant has to ask you in the chat. Needs the GravityView release after 3.15.2.
+Some changes need your approval, such as a View showing entries nobody approved, or a change to a saved View's filters. In AI apps that support MCP prompts (elicitation), GravityKit MCP asks you directly and saves the change only when you accept. In other apps, the AI assistant has to ask you in the chat. Needs GravityView 3.16.0 or newer.
 
 Use each product's `*_list` tools to see what exists on your site, and `gk_reload_abilities` to reload the catalog after activating or updating GravityKit products.
 
