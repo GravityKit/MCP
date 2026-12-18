@@ -674,7 +674,22 @@ export const CASES = [
       return { childFormId, childEntryIds: [a, b] };
     },
     build: (id, ctx) => [{ id, type: 'form', label: 'Children', gpnfForm: String(ctx.childFormId) }],
-    seed: (f, c, id, ctx) => c.createEntry(f, { [id]: ctx.childEntryIds.join(',') }),
+    // GP Nested Forms returns only the children linked to the parent when the
+    // parent entry is read, so link each child the way a real submission does.
+    seed: async (f, c, id, ctx) => {
+      const parentEntryId = await c.createEntry(f, { [id]: ctx.childEntryIds.join(',') });
+      const items = ['Child A', 'Child B'];
+      for (const [index, childEntryId] of ctx.childEntryIds.entries()) {
+        await c._gf.put(`/entries/${childEntryId}`, {
+          form_id: ctx.childFormId,
+          1: items[index],
+          gpnf_entry_parent: String(parentEntryId),
+          gpnf_entry_parent_form: String(f),
+          gpnf_entry_nested_form_field: String(id),
+        });
+      }
+      return parentEntryId;
+    },
     assert: (e, _f, id, ctx) => {
       const want = ctx.childEntryIds.join(',');
       return eq(e[id], want) || (has(e[id], String(ctx.childEntryIds[0])) && has(e[id], String(ctx.childEntryIds[1])))

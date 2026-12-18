@@ -194,7 +194,7 @@ async function main() {
     const pageRes = await client._wp.post('/wp/v2/pages', {
       title: `BENCH NF Page ${Date.now()}`,
       status: 'publish',
-      content: `[gravityview id="${viewId}"]`,
+      content: view.shortcode,
     });
     pageId = Number(pageRes.data?.id);
     const pageLink = pageRes.data?.link;
