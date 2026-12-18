@@ -166,8 +166,8 @@ export default [
       // { supported_settings: [...], dataset_schema.items.properties, schema.properties };
       // the single-source build on develop (GCHARTS-89) returns
       // { settings: {name: ...}, data_source_keys: [...] }.
-      const dataSourceKeys = data?.data_source_keys;
       const { data } = await client.ability('gk-gravitycharts/chart-schema-get', { chart_type: 'line' });
+      const dataSourceKeys = data?.data_source_keys;
       const vocab = [
         ...(data?.supported_settings || []),
         ...Object.keys(data?.dataset_schema?.items?.properties || {}),
