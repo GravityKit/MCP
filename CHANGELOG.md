@@ -11,7 +11,7 @@ This release lets you approve or refuse changes to which entries a GravityView V
 
 ### ✨ Added
 
-- **GravityKit MCP asks you before an AI assistant changes which entries a View shows.** Turning off "Show only approved entries", or changing a saved View's filters, now opens a yes/no prompt that the assistant can't answer for you. It needs an AI app that supports MCP prompts (elicitation) and the GravityView release after 3.15.2; in other apps the assistant has to ask you in the chat.
+- **GravityKit MCP asks you before an AI assistant changes which entries a View shows.** Turning off "Show only approved entries", or changing a saved View's filters, now opens a yes/no prompt that the assistant can't answer for you. It needs an AI app that supports MCP prompts (elicitation) and GravityView 3.16.0 or newer; in other apps the assistant has to ask you in the chat.
 
 ## [2.7.0] - 2026-12-15
 
